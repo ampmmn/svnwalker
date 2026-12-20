@@ -1,0 +1,342 @@
+#include "config/SettingsStore.h"
+
+#include "util/Base64.h"
+#include "util/Utf8.h"
+
+#include <windows.h>
+#include <dpapi.h>
+#include <sqlite3.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <iterator>
+#include <vector>
+
+namespace svnwalker::config {
+
+namespace {
+
+constexpr long long kMinPreviewBytes = 1024;
+constexpr long long kMaxPreviewBytes = 64LL * 1024 * 1024;
+constexpr char kPasswordEntropy[] = "svnwalker.settings.v1";
+
+std::string TrimAscii(const std::string& s) {
+  size_t begin = 0;
+  size_t end = s.size();
+  while (begin < end && static_cast<unsigned char>(s[begin]) <= 0x20) {
+    ++begin;
+  }
+  while (end > begin && static_cast<unsigned char>(s[end - 1]) <= 0x20) {
+    --end;
+  }
+  return s.substr(begin, end - begin);
+}
+
+std::vector<std::string> NormalizeExtensions(const std::vector<std::string>& input) {
+  std::vector<std::string> result;
+  for (const std::string& raw : input) {
+    std::string ext = TrimAscii(raw);
+    if (ext.empty()) {
+      continue;
+    }
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+      return static_cast<char>(std::tolower(c));
+    });
+    if (ext.front() != '.') {
+      ext.insert(ext.begin(), '.');
+    }
+    if (ext.size() < 2) {
+      continue;
+    }
+    if (std::find(result.begin(), result.end(), ext) == result.end()) {
+      result.push_back(std::move(ext));
+    }
+  }
+  return result;
+}
+
+bool EncryptPassword(const std::string& plain, std::string& base64Out, std::string& error) {
+  if (plain.empty()) {
+    base64Out.clear();
+    return true;
+  }
+  std::vector<BYTE> input(plain.begin(), plain.end());
+  DATA_BLOB inBlob{};
+  inBlob.pbData = input.data();
+  inBlob.cbData = static_cast<DWORD>(input.size());
+  DATA_BLOB entropy{};
+  entropy.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(kPasswordEntropy));
+  entropy.cbData = static_cast<DWORD>(sizeof(kPasswordEntropy) - 1);
+  DATA_BLOB outBlob{};
+  if (!CryptProtectData(&inBlob, L"svnwalker", &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+    error = "パスワードの暗号化に失敗しました (コード " + std::to_string(GetLastError()) + ")";
+    return false;
+  }
+  std::vector<uint8_t> encrypted(outBlob.pbData, outBlob.pbData + outBlob.cbData);
+  LocalFree(outBlob.pbData);
+  base64Out = util::Base64Encode(encrypted);
+  return true;
+}
+
+std::string DecryptPassword(const std::string& stored, std::string& error) {
+  if (stored.empty()) {
+    return {};
+  }
+  std::vector<uint8_t> encrypted;
+  if (!util::Base64Decode(stored, encrypted)) {
+    error = "保存されたパスワードを復号できません";
+    return {};
+  }
+  DATA_BLOB inBlob{};
+  inBlob.pbData = encrypted.data();
+  inBlob.cbData = static_cast<DWORD>(encrypted.size());
+  DATA_BLOB entropy{};
+  entropy.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(kPasswordEntropy));
+  entropy.cbData = static_cast<DWORD>(sizeof(kPasswordEntropy) - 1);
+  DATA_BLOB outBlob{};
+  if (!CryptUnprotectData(&inBlob, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+    error = "保存されたパスワードを復号できません (コード " + std::to_string(GetLastError()) + ")";
+    return {};
+  }
+  std::string plain(reinterpret_cast<const char*>(outBlob.pbData), outBlob.cbData);
+  LocalFree(outBlob.pbData);
+  return plain;
+}
+
+}  // namespace
+
+SettingsStore::~SettingsStore() {
+  Close();
+}
+
+std::filesystem::path SettingsStore::DefaultPath() {
+  wchar_t buffer[32768] = {};
+  const DWORD length = GetEnvironmentVariableW(L"USERPROFILE", buffer, static_cast<DWORD>(std::size(buffer)));
+  std::wstring profile = L".";
+  if (length > 0 && length < std::size(buffer)) {
+    profile.assign(buffer, length);
+  }
+  return std::filesystem::path(profile) / L".config" / L"svnwalker" / L"settings.sqlite3";
+}
+
+bool SettingsStore::Open(const std::filesystem::path& path, std::string& error) {
+  Close();
+  error.clear();
+
+  if (path.empty()) {
+    error = "設定ファイルのパスが空です";
+    return false;
+  }
+  const std::filesystem::path parent = path.parent_path();
+  if (!parent.empty()) {
+    std::error_code ec;
+    std::filesystem::create_directories(parent, ec);
+    if (ec) {
+      error = "設定ディレクトリを作成できません: " + util::WideToUtf8(parent.wstring());
+      return false;
+    }
+  }
+
+  pathUtf8_ = util::WideToUtf8(path.wstring());
+  const int rc = sqlite3_open_v2(pathUtf8_.c_str(), &db_,
+                                  SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+  if (rc != SQLITE_OK) {
+    error = std::string("設定データベースを開けません: ") + (db_ ? sqlite3_errmsg(db_) : "不明なエラー");
+    if (db_) {
+      sqlite3_close(db_);
+      db_ = nullptr;
+    }
+    return false;
+  }
+
+  char* execError = nullptr;
+  const int createRc = sqlite3_exec(db_,
+                                    "CREATE TABLE IF NOT EXISTS settings ("
+                                    "key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+                                    nullptr, nullptr, &execError);
+  if (createRc != SQLITE_OK) {
+    error = std::string("設定テーブルを作成できません: ") + (execError ? execError : "不明なエラー");
+    if (execError) {
+      sqlite3_free(execError);
+    }
+    Close();
+    return false;
+  }
+  return true;
+}
+
+void SettingsStore::Close() {
+  if (db_) {
+    sqlite3_close(db_);
+    db_ = nullptr;
+  }
+}
+
+std::optional<std::string> SettingsStore::GetRaw(const std::string& key) {
+  if (!db_) {
+    return std::nullopt;
+  }
+  sqlite3_stmt* stmt = nullptr;
+  if (sqlite3_prepare_v2(db_, "SELECT value FROM settings WHERE key = ?1", -1, &stmt, nullptr) != SQLITE_OK) {
+    return std::nullopt;
+  }
+  sqlite3_bind_text(stmt, 1, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
+  std::optional<std::string> result;
+  if (sqlite3_step(stmt) == SQLITE_ROW) {
+    const unsigned char* text = sqlite3_column_text(stmt, 0);
+    const int bytes = sqlite3_column_bytes(stmt, 0);
+    if (text != nullptr && bytes > 0) {
+      result = std::string(reinterpret_cast<const char*>(text), static_cast<size_t>(bytes));
+    } else {
+      result = std::string();
+    }
+  }
+  sqlite3_finalize(stmt);
+  return result;
+}
+
+bool SettingsStore::SetRaw(const std::string& key, const std::string& value, std::string& error) {
+  error.clear();
+  if (!db_) {
+    error = "設定データベースが開かれていません";
+    return false;
+  }
+  sqlite3_stmt* stmt = nullptr;
+  const char* sql =
+      "INSERT INTO settings(key, value) VALUES(?1, ?2) "
+      "ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+  if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+    error = std::string("設定の保存に失敗しました: ") + sqlite3_errmsg(db_);
+    return false;
+  }
+  sqlite3_bind_text(stmt, 1, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
+  sqlite3_bind_text(stmt, 2, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
+  const int rc = sqlite3_step(stmt);
+  sqlite3_finalize(stmt);
+  if (rc != SQLITE_DONE) {
+    error = std::string("設定の保存に失敗しました: ") + sqlite3_errmsg(db_);
+    return false;
+  }
+  return true;
+}
+
+AppSettings SettingsStore::Load() {
+  AppSettings settings;
+  if (!db_) {
+    return settings;
+  }
+
+  if (const auto startUrl = GetRaw("start_url")) {
+    settings.startUrl = *startUrl;
+  }
+  if (const auto username = GetRaw("username")) {
+    settings.username = *username;
+  }
+  if (const auto encrypted = GetRaw("password_enc")) {
+    std::string decryptError;
+    settings.password = DecryptPassword(*encrypted, decryptError);
+  }
+  if (const auto extensionsRaw = GetRaw("preview_extensions")) {
+    try {
+      const nlohmann::json parsed = nlohmann::json::parse(*extensionsRaw);
+      if (parsed.is_array()) {
+        std::vector<std::string> values;
+        bool allStrings = true;
+        for (const auto& item : parsed) {
+          if (!item.is_string()) {
+            allStrings = false;
+            break;
+          }
+          values.push_back(item.get<std::string>());
+        }
+        if (allStrings) {
+          settings.previewExtensions = NormalizeExtensions(values);
+        }
+      }
+    } catch (const nlohmann::json::exception&) {
+      // 壊れた値は既定値のままにする
+    }
+  }
+  if (const auto maxBytesRaw = GetRaw("preview_max_bytes")) {
+    try {
+      const long long parsed = std::stoll(*maxBytesRaw);
+      if (parsed > 0) {
+        settings.previewMaxBytes = std::clamp(parsed, kMinPreviewBytes, kMaxPreviewBytes);
+      }
+    } catch (const std::exception&) {
+      // 壊れた値は既定値のままにする
+    }
+  }
+  return settings;
+}
+
+bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& value, std::string& error) {
+  error.clear();
+  if (!db_) {
+    error = "設定データベースが開かれていません";
+    return false;
+  }
+
+  if (key == "startUrl" || key == "username") {
+    if (!value.is_string()) {
+      error = key + " は文字列で指定してください";
+      return false;
+    }
+    const std::string rawKey = key == "startUrl" ? "start_url" : "username";
+    return SetRaw(rawKey, value.get<std::string>(), error);
+  }
+
+  if (key == "password") {
+    if (!value.is_string()) {
+      error = "password は文字列で指定してください";
+      return false;
+    }
+    std::string encrypted;
+    if (!EncryptPassword(value.get<std::string>(), encrypted, error)) {
+      return false;
+    }
+    return SetRaw("password_enc", encrypted, error);
+  }
+
+  if (key == "previewExtensions") {
+    if (!value.is_array()) {
+      error = "previewExtensions は文字列の配列で指定してください";
+      return false;
+    }
+    std::vector<std::string> values;
+    for (const auto& item : value) {
+      if (!item.is_string()) {
+        error = "previewExtensions は文字列の配列で指定してください";
+        return false;
+      }
+      values.push_back(item.get<std::string>());
+    }
+    const std::vector<std::string> normalized = NormalizeExtensions(values);
+    return SetRaw("preview_extensions", nlohmann::json(normalized).dump(), error);
+  }
+
+  if (key == "previewMaxBytes") {
+    long long bytes = 0;
+    if (value.is_number_unsigned()) {
+      const uint64_t raw = value.get<uint64_t>();
+      bytes = raw > static_cast<uint64_t>(kMaxPreviewBytes) ? kMaxPreviewBytes : static_cast<long long>(raw);
+    } else if (value.is_number_integer()) {
+      bytes = value.get<long long>();
+    } else {
+      error = "previewMaxBytes は整数で指定してください";
+      return false;
+    }
+    if (bytes <= 0) {
+      error = "previewMaxBytes は正の整数で指定してください";
+      return false;
+    }
+    bytes = std::clamp<long long>(bytes, kMinPreviewBytes, kMaxPreviewBytes);
+    return SetRaw("preview_max_bytes", std::to_string(bytes), error);
+  }
+
+  error = "不明な設定キーです: " + key;
+  return false;
+}
+
+}  // namespace svnwalker::config

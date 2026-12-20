@@ -1,0 +1,1922 @@
+'use strict';
+
+(() => {
+  // ---------- 定数 ----------
+  const ROW_H = 26;
+  const LINE_H = 20;
+  const OVERSCAN = 6;
+  const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+  const G_TIMEOUT_MS = 700;
+
+  const FOLDER_ICON =
+    '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' +
+    '<path fill="#eba400" d="M1 3.4C1 2.6 1.6 2 2.4 2h3.3l1.5 1.6h6.4c.8 0 1.4.6 1.4 1.4v7.6c0 .8-.6 1.4-1.4 1.4H2.4C1.6 14 1 13.4 1 12.6V3.4z"/>' +
+    '</svg>';
+  const FILE_ICON =
+    '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' +
+    '<path fill="#9aa4ae" d="M3.5 1.5h5.4L13 5.6V14a.5.5 0 0 1-.5.5h-9A.5.5 0 0 1 3 14V2a.5.5 0 0 1 .5-.5z"/>' +
+    '<path fill="#eef2f6" d="M9 1.8V5.5h3.6L9 1.8z"/>' +
+    '</svg>';
+
+  // ---------- DOM ----------
+  const el = {
+    layout: document.getElementById('layout'),
+    treePane: document.getElementById('tree-pane'),
+    treeFilter: document.getElementById('tree-filter'),
+    treeFilterClear: document.getElementById('tree-filter-clear'),
+    settingsBtn: document.getElementById('settings-btn'),
+    treeViewport: document.getElementById('tree-viewport'),
+    treeContent: document.getElementById('tree-content'),
+    treeEmpty: document.getElementById('tree-empty'),
+    treeEmptyTitle: document.getElementById('tree-empty-title'),
+    treeEmptySub: document.getElementById('tree-empty-sub'),
+    splitter: document.getElementById('splitter'),
+    previewPane: document.getElementById('preview-pane'),
+    previewFilter: document.getElementById('preview-filter'),
+    previewFilterClear: document.getElementById('preview-filter-clear'),
+    previewTitle: document.getElementById('preview-title'),
+    previewNotice: document.getElementById('preview-notice'),
+    previewViewport: document.getElementById('preview-viewport'),
+    previewContent: document.getElementById('preview-content'),
+    previewEmpty: document.getElementById('preview-empty'),
+    previewEmptyTitle: document.getElementById('preview-empty-title'),
+    previewEmptySub: document.getElementById('preview-empty-sub'),
+    toastContainer: document.getElementById('toast-container'),
+    contextMenu: document.getElementById('context-menu'),
+    modalOverlay: document.getElementById('modal-overlay'),
+    settingsModal: document.getElementById('settings-modal'),
+    settingsClose: document.getElementById('settings-close'),
+    helpModal: document.getElementById('help-modal'),
+    helpClose: document.getElementById('help-close'),
+    setStartUrl: document.getElementById('set-start-url'),
+    setUsername: document.getElementById('set-username'),
+    setPassword: document.getElementById('set-password'),
+    setExtensions: document.getElementById('set-extensions'),
+    setMaxKb: document.getElementById('set-max-kb'),
+    setMaxHint: document.getElementById('set-max-hint'),
+  };
+
+  // ---------- 状態 ----------
+  const state = {
+    settings: {
+      startUrl: '',
+      username: '',
+      password: '',
+      previewExtensions: ['.txt'],
+      previewMaxBytes: DEFAULT_MAX_BYTES,
+    },
+    treeGeneration: 0,
+    rootUrl: '',
+    root: { url: '', children: null, loaded: false, loading: false, error: null },
+    nodes: new Map(),
+    expanded: new Set(),
+    selectedUrl: null,
+    rows: [],
+    filter: '',
+    filterPrevSelected: null,
+    pendingG: null,
+    pendingCtrlW: null,
+    preview: {
+      open: false,
+      nodeUrl: null,
+      nodeName: '',
+      status: 'idle',
+      lines: [],
+      filtered: [],
+      filter: '',
+      cursor: 0,
+      encoding: '',
+      truncated: false,
+      size: -1,
+      error: '',
+      requestId: null,
+    },
+    splitRatio: 0.5,
+    modal: null,
+    focusedBeforeModal: null,
+    reconnectTimer: null,
+    previewReloadTimer: null,
+    contextNodeUrl: null,
+    dateCache: new Map(),
+  };
+
+  // ---------- IPC ----------
+  const webview = window.chrome && window.chrome.webview ? window.chrome.webview : null;
+  let nextRequestId = 1;
+  const pendingRequests = new Map();
+
+  function postRaw(payload) {
+    if (!webview) {
+      return;
+    }
+    webview.postMessage(JSON.stringify(payload));
+  }
+
+  function createRequest(method, params) {
+    const id = nextRequestId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingRequests.set(id, { resolve, reject });
+    });
+    postRaw({ id, method, params: params || {} });
+    return { id, promise };
+  }
+
+  function call(method, params) {
+    return createRequest(method, params).promise;
+  }
+
+  if (webview) {
+    webview.addEventListener('message', (event) => {
+      let message = event.data;
+      if (typeof message === 'string') {
+        try {
+          message = JSON.parse(message);
+        } catch (_error) {
+          return;
+        }
+      }
+      if (!message || typeof message !== 'object') {
+        return;
+      }
+      if (message.id === undefined || !pendingRequests.has(message.id)) {
+        return;
+      }
+      const pending = pendingRequests.get(message.id);
+      pendingRequests.delete(message.id);
+      if (message.error) {
+        const error = new Error(message.error.message || 'エラー');
+        error.code = message.error.code;
+        pending.reject(error);
+      } else {
+        pending.resolve(message.result);
+      }
+    });
+  }
+
+  // ---------- 汎用ヘルパー ----------
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function formatNodeDate(node) {
+    const raw = node.date || node.modified;
+    if (!raw) {
+      return '';
+    }
+    if (state.dateCache.has(raw)) {
+      return state.dateCache.get(raw);
+    }
+    let formatted = raw;
+    const date = new Date(raw);
+    if (!Number.isNaN(date.getTime())) {
+      formatted =
+        `${date.getFullYear()}/${pad2(date.getMonth() + 1)}/${pad2(date.getDate())} ` +
+        `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+    } else {
+      const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(raw);
+      if (match) {
+        formatted = `${match[1]}/${match[2]}/${match[3]} ${match[4]}:${match[5]}`;
+      }
+    }
+    state.dateCache.set(raw, formatted);
+    return formatted;
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+      return '-';
+    }
+    if (bytes >= 1024 * 1024) {
+      const mib = bytes / (1024 * 1024);
+      return `${Number.isInteger(mib) ? mib : mib.toFixed(1)} MiB`;
+    }
+    return `${Math.round(bytes / 1024)} KB`;
+  }
+
+  function normalizeDirUrl(input) {
+    const trimmed = (input || '').trim();
+    if (!trimmed) {
+      return '';
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+    }
+    return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  }
+
+  function parseExtensions(text) {
+    const parts = String(text || '')
+      .split(/[,\u3001\n]+/)
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean);
+    const result = [];
+    for (let ext of parts) {
+      if (!ext.startsWith('.')) {
+        ext = `.${ext}`;
+      }
+      if (ext.length < 2) {
+        continue;
+      }
+      if (!result.includes(ext)) {
+        result.push(ext);
+      }
+    }
+    return result;
+  }
+
+  function isPreviewTarget(node) {
+    if (!node || node.isDir) {
+      return false;
+    }
+    const lower = node.name.toLowerCase();
+    const extensions = Array.isArray(state.settings.previewExtensions) ? state.settings.previewExtensions : [];
+    return extensions.some((ext) => typeof ext === 'string' && ext.length > 1 && lower.endsWith(ext.toLowerCase()));
+  }
+
+  function appendHighlighted(container, text, keyword) {
+    const lowerKey = (keyword || '').toLowerCase();
+    if (!lowerKey) {
+      container.textContent = text;
+      return;
+    }
+    const lowerText = String(text).toLowerCase();
+    let pos = 0;
+    let found = lowerText.indexOf(lowerKey, pos);
+    if (found === -1) {
+      container.textContent = text;
+      return;
+    }
+    while (found !== -1) {
+      if (found > pos) {
+        container.appendChild(document.createTextNode(text.slice(pos, found)));
+      }
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(found, found + keyword.length);
+      container.appendChild(mark);
+      pos = found + keyword.length;
+      found = lowerText.indexOf(lowerKey, pos);
+    }
+    if (pos < text.length) {
+      container.appendChild(document.createTextNode(text.slice(pos)));
+    }
+  }
+
+  function showToast(message, duration = 2400) {
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = message;
+    el.toastContainer.appendChild(toast);
+    while (el.toastContainer.children.length > 3) {
+      el.toastContainer.removeChild(el.toastContainer.firstChild);
+    }
+    window.setTimeout(() => {
+      toast.classList.add('toast-out');
+      window.setTimeout(() => toast.remove(), 220);
+    }, duration);
+  }
+
+  // ---------- 設定 ----------
+  function mergeSettings(raw) {
+    const next = {
+      startUrl: typeof raw.startUrl === 'string' ? raw.startUrl : '',
+      username: typeof raw.username === 'string' ? raw.username : '',
+      password: typeof raw.password === 'string' ? raw.password : '',
+      previewExtensions: Array.isArray(raw.previewExtensions)
+        ? raw.previewExtensions.filter((ext) => typeof ext === 'string')
+        : ['.txt'],
+      previewMaxBytes:
+        typeof raw.previewMaxBytes === 'number' && raw.previewMaxBytes > 0 ? raw.previewMaxBytes : DEFAULT_MAX_BYTES,
+    };
+    state.settings = next;
+  }
+
+  function syncSettingsForm() {
+    el.setStartUrl.value = state.settings.startUrl || '';
+    el.setUsername.value = state.settings.username || '';
+    el.setPassword.value = state.settings.password || '';
+    el.setExtensions.value = (state.settings.previewExtensions || []).join(', ');
+    el.setMaxKb.value = String(Math.max(1, Math.round((state.settings.previewMaxBytes || DEFAULT_MAX_BYTES) / 1024)));
+    setMaxHint('初期値は 2048 KB (2 MiB) です。超過分は先頭のみ表示します。', false);
+  }
+
+  function setMaxHint(message, isError) {
+    el.setMaxHint.textContent = message;
+    el.setMaxHint.classList.toggle('error', Boolean(isError));
+  }
+
+  function saveSetting(key, value, reconnect) {
+    return call('updateSetting', { key, value })
+      .then(() => {
+        if (reconnect) {
+          scheduleReconnect();
+        }
+      })
+      .catch((error) => {
+        showToast(`設定を保存できませんでした: ${error.message}`);
+      });
+  }
+
+  function scheduleReconnect() {
+    if (state.reconnectTimer) {
+      window.clearTimeout(state.reconnectTimer);
+    }
+    state.reconnectTimer = window.setTimeout(() => {
+      state.reconnectTimer = null;
+      resetTreeAndLoad();
+    }, 700);
+  }
+
+  function schedulePreviewReload() {
+    if (!state.preview.open) {
+      return;
+    }
+    if (state.previewReloadTimer) {
+      window.clearTimeout(state.previewReloadTimer);
+    }
+    state.previewReloadTimer = window.setTimeout(() => {
+      state.previewReloadTimer = null;
+      const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+      if (state.preview.open && node && !node.isDir && isPreviewTarget(node)) {
+        loadPreview(node);
+      }
+    }, 500);
+  }
+
+  // ---------- ツリー ----------
+  function makeNode(raw, parentUrl) {
+    return {
+      url: raw.url,
+      name: raw.name || '',
+      isDir: Boolean(raw.isDir),
+      rev: raw.rev || '',
+      author: raw.author || '',
+      date: raw.date || '',
+      modified: raw.modified || '',
+      size: typeof raw.size === 'number' ? raw.size : -1,
+      parentUrl,
+      children: null,
+      loaded: false,
+      loading: false,
+      error: null,
+    };
+  }
+
+  function sortUrlList(urls) {
+    urls.sort((a, b) => {
+      const nodeA = state.nodes.get(a);
+      const nodeB = state.nodes.get(b);
+      if (!nodeA || !nodeB) {
+        return 0;
+      }
+      if (nodeA.isDir !== nodeB.isDir) {
+        return nodeA.isDir ? -1 : 1;
+      }
+      return nodeA.name.localeCompare(nodeB.name, undefined, { sensitivity: 'base', numeric: true });
+    });
+    return urls;
+  }
+
+  function resetTreeAndLoad() {
+    state.treeGeneration += 1;
+    state.rootUrl = normalizeDirUrl(state.settings.startUrl);
+    state.root = { url: state.rootUrl, children: null, loaded: false, loading: false, error: null };
+    state.nodes.clear();
+    state.expanded.clear();
+    state.selectedUrl = null;
+    state.filterPrevSelected = null;
+    state.rows = [];
+    state.filter = '';
+    el.treeFilter.value = '';
+    el.treeFilterClear.classList.add('hidden');
+    hideContextMenu();
+
+    cancelPreviewRequest();
+    resetPreviewData(false);
+    if (state.preview.open) {
+      renderPreview();
+    }
+
+    renderTree();
+    if (!state.rootUrl) {
+      return;
+    }
+    loadDirectory(state.rootUrl, true, state.treeGeneration);
+  }
+
+  function loadDirectory(url, isRoot, generation) {
+    const gen = generation !== undefined ? generation : state.treeGeneration;
+    if (isRoot) {
+      if (gen !== state.treeGeneration) {
+        return;
+      }
+      state.root.loading = true;
+      state.root.error = null;
+    } else {
+      const node = state.nodes.get(url);
+      if (!node) {
+        return;
+      }
+      node.loading = true;
+      node.error = null;
+    }
+    renderTree();
+
+    createRequest('listDirectory', { url })
+      .promise.then((result) => {
+        if (isRoot) {
+          if (gen !== state.treeGeneration || state.rootUrl !== url) {
+            return;
+          }
+          const rawNodes = Array.isArray(result) ? result : (result && Array.isArray(result.nodes) ? result.nodes : []);
+          const children = [];
+          for (const raw of rawNodes) {
+            const node = makeNode(raw, url);
+            if (state.nodes.has(node.url)) {
+              continue;
+            }
+            state.nodes.set(node.url, node);
+            children.push(node.url);
+          }
+          sortUrlList(children);
+          state.root.children = children;
+          state.root.loaded = true;
+          state.root.loading = false;
+          state.root.error = null;
+
+          state.selectedUrl = null;
+          renderTree();
+          if (!state.selectedUrl) {
+            state.selectedUrl = firstNodeUrl();
+            scrollSelectedIntoView();
+            renderTreeWindow();
+          }
+          updatePreviewForSelection();
+          if (state.modal === null && (document.activeElement === document.body || document.activeElement === el.treeViewport)) {
+            focusTree();
+          }
+        } else {
+          const node = state.nodes.get(url);
+          if (!node || state.nodes.get(url) !== node) {
+            return;
+          }
+          const rawNodes = Array.isArray(result) ? result : (result && Array.isArray(result.nodes) ? result.nodes : []);
+          const children = [];
+          for (const raw of rawNodes) {
+            const child = makeNode(raw, url);
+            if (state.nodes.has(child.url)) {
+              continue;
+            }
+            state.nodes.set(child.url, child);
+            children.push(child.url);
+          }
+          sortUrlList(children);
+          node.children = children;
+          node.loading = false;
+          node.loaded = true;
+          node.error = null;
+          renderTree();
+        }
+      })
+      .catch((error) => {
+        if (isRoot) {
+          if (gen !== state.treeGeneration || state.rootUrl !== url) {
+            return;
+          }
+          state.root.loading = false;
+          if (error.code === 'cancelled') {
+            renderTree();
+            return;
+          }
+          state.root.error = error.message || '読み込みに失敗しました';
+          renderTree();
+        } else {
+          const node = state.nodes.get(url);
+          if (!node || state.nodes.get(url) !== node) {
+            return;
+          }
+          node.loading = false;
+          if (error.code === 'cancelled') {
+            renderTree();
+            return;
+          }
+          node.error = error.message || '読み込みに失敗しました';
+          renderTree();
+        }
+      });
+  }
+
+  function expandNode(url) {
+    const node = state.nodes.get(url);
+    if (!node || !node.isDir) {
+      return;
+    }
+    const wasExpanded = state.expanded.has(url);
+    state.expanded.add(url);
+    if (!node.loaded && !node.loading) {
+      loadDirectory(url, false);
+    } else {
+      if (!wasExpanded) {
+        renderTree();
+      }
+    }
+  }
+
+  function collapseNode(url) {
+    const node = state.nodes.get(url);
+    if (!node || !node.isDir) {
+      return;
+    }
+    if (!state.expanded.has(url)) {
+      return;
+    }
+    state.expanded.delete(url);
+    if (state.selectedUrl && state.selectedUrl !== url && state.selectedUrl.startsWith(url)) {
+      state.selectedUrl = url;
+    }
+    renderTree();
+    scrollSelectedIntoView();
+    renderTreeWindow();
+    updatePreviewForSelection();
+  }
+
+  function toggleFolder(url) {
+    if (state.expanded.has(url)) {
+      collapseNode(url);
+    } else {
+      expandNode(url);
+    }
+  }
+
+  function computeTreeRows() {
+    const rows = [];
+    const filter = state.filter.trim().toLowerCase();
+    const rootChildren = state.root.children || [];
+
+    if (filter) {
+      const included = new Set();
+      const visit = (url) => {
+        const node = state.nodes.get(url);
+        if (!node) {
+          return false;
+        }
+        const selfMatch = node.name.toLowerCase().includes(filter);
+        let childMatch = false;
+        if (node.isDir && node.children) {
+          for (const childUrl of node.children) {
+            if (visit(childUrl)) {
+              childMatch = true;
+            }
+          }
+        }
+        const include = selfMatch || childMatch;
+        if (include) {
+          included.add(url);
+        }
+        return include;
+      };
+      for (const childUrl of rootChildren) {
+        visit(childUrl);
+      }
+
+      const build = (url, depth) => {
+        if (!included.has(url)) {
+          return;
+        }
+        const node = state.nodes.get(url);
+        if (!node) {
+          return;
+        }
+        rows.push({ type: 'node', node, depth });
+        if (node.isDir && node.children) {
+          for (const childUrl of node.children) {
+            build(childUrl, depth + 1);
+          }
+        }
+      };
+      for (const childUrl of rootChildren) {
+        build(childUrl, 0);
+      }
+      return rows;
+    }
+
+    const buildNormal = (url, depth) => {
+      const node = state.nodes.get(url);
+      if (!node) {
+        return;
+      }
+      rows.push({ type: 'node', node, depth });
+      if (node.isDir && state.expanded.has(url)) {
+        if (node.children) {
+          for (const childUrl of node.children) {
+            buildNormal(childUrl, depth + 1);
+          }
+        }
+        if (node.loading && !node.loaded) {
+          rows.push({ type: 'status', status: 'loading', depth: depth + 1, url });
+        } else if (node.error && !node.loaded) {
+          rows.push({ type: 'status', status: 'error', depth: depth + 1, url, message: node.error });
+        }
+      }
+    };
+    for (const childUrl of rootChildren) {
+      buildNormal(childUrl, 0);
+    }
+    return rows;
+  }
+
+  function firstNodeUrl() {
+    for (const row of state.rows) {
+      if (row.type === 'node') {
+        return row.node.url;
+      }
+    }
+    return null;
+  }
+
+  function isNodeVisible(url) {
+    if (!url) {
+      return false;
+    }
+    return state.rows.some((row) => row.type === 'node' && row.node.url === url);
+  }
+
+  function renderTree() {
+    const previousSelected = state.selectedUrl;
+    state.rows = computeTreeRows();
+    const filterActive = state.filter.trim().length > 0;
+    if (filterActive) {
+      if (!isNodeVisible(state.selectedUrl)) {
+        state.selectedUrl = firstNodeUrl();
+      }
+    } else if (state.selectedUrl && (!state.nodes.has(state.selectedUrl) || !isNodeVisible(state.selectedUrl))) {
+      state.selectedUrl = null;
+    }
+
+    el.treeContent.style.height = `${state.rows.length * ROW_H}px`;
+    el.treeContent.style.minHeight = state.rows.length * ROW_H > 0 ? '0' : '100%';
+    renderTreeWindow();
+    updateTreeEmpty();
+    if (state.preview.open && previousSelected !== state.selectedUrl) {
+      updatePreviewForSelection();
+    }
+  }
+
+  function updateTreeEmpty() {
+    if (!state.rootUrl) {
+      showTreeEmpty('起点URLが未設定です', '右上の設定アイコン（または F10 / ga）から起点URLを設定してください。');
+      return;
+    }
+    if (state.root.loading && !state.root.loaded) {
+      showTreeEmpty('読み込み中…', state.rootUrl);
+      return;
+    }
+    if (state.root.error) {
+      showTreeEmpty('一覧を取得できませんでした', `${state.root.error}\nクリックで再試行します。`);
+      return;
+    }
+    if (!state.root.loaded) {
+      hideTreeEmpty();
+      return;
+    }
+    const filterActive = state.filter.trim().length > 0;
+    if (filterActive && !state.rows.some((row) => row.type === 'node')) {
+      showTreeEmpty('一致する項目がありません', `キーワード: ${state.filter.trim()}`);
+      return;
+    }
+    if (state.rows.length === 0) {
+      showTreeEmpty('このフォルダは空です', '');
+      return;
+    }
+    hideTreeEmpty();
+  }
+
+  function showTreeEmpty(title, sub) {
+    el.treeEmptyTitle.textContent = title;
+    el.treeEmptySub.textContent = sub || '';
+    el.treeEmpty.classList.remove('hidden');
+  }
+
+  function hideTreeEmpty() {
+    el.treeEmpty.classList.add('hidden');
+  }
+
+  let treeRenderScheduled = false;
+  function scheduleRenderTreeWindow() {
+    if (treeRenderScheduled) {
+      return;
+    }
+    treeRenderScheduled = true;
+    window.requestAnimationFrame(() => {
+      treeRenderScheduled = false;
+      renderTreeWindow();
+    });
+  }
+
+  function renderTreeWindow() {
+    const viewport = el.treeViewport;
+    const scrollTop = viewport.scrollTop;
+    const viewHeight = viewport.clientHeight || 600;
+    const start = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+    const end = Math.min(state.rows.length, Math.ceil((scrollTop + viewHeight) / ROW_H) + OVERSCAN);
+    const fragment = document.createDocumentFragment();
+    for (let i = start; i < end; i += 1) {
+      fragment.appendChild(buildTreeRow(state.rows[i], i));
+    }
+    el.treeContent.replaceChildren(fragment);
+  }
+
+  function buildTreeRow(row, index) {
+    const div = document.createElement('div');
+    div.className = 'tree-row';
+    div.style.top = `${index * ROW_H}px`;
+
+    if (row.type === 'status') {
+      div.classList.add('status-row');
+      if (row.status === 'error') {
+        div.classList.add('error');
+      }
+      div.dataset.statusUrl = row.url;
+      div.dataset.statusKind = row.status;
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.style.paddingLeft = `${8 + row.depth * 16}px`;
+      cell.textContent =
+        row.status === 'loading' ? '読み込み中…' : '読み込みに失敗しました（クリックで再試行）';
+      div.appendChild(cell);
+      return div;
+    }
+
+    const node = row.node;
+    const selected = node.url === state.selectedUrl;
+    div.dataset.url = node.url;
+    div.classList.toggle('selected', selected);
+    div.setAttribute('role', 'treeitem');
+    div.setAttribute('aria-level', String(row.depth + 1));
+    if (node.isDir) {
+      div.setAttribute('aria-expanded', String(state.expanded.has(node.url)));
+    }
+
+    const nameCell = document.createElement('div');
+    nameCell.className = 'cell name';
+    nameCell.style.paddingLeft = `${8 + row.depth * 16}px`;
+
+    const twisty = document.createElement('span');
+    twisty.className = 'twisty';
+    if (node.isDir) {
+      twisty.textContent = state.expanded.has(node.url) ? '▾' : '▸';
+    } else {
+      twisty.classList.add('leaf');
+    }
+    nameCell.appendChild(twisty);
+
+    const icon = document.createElement('span');
+    icon.className = 'node-icon';
+    icon.innerHTML = node.isDir ? FOLDER_ICON : FILE_ICON;
+    nameCell.appendChild(icon);
+
+    const nameText = document.createElement('span');
+    nameText.className = 'name-text';
+    appendHighlighted(nameText, node.name, state.filter.trim());
+    nameCell.appendChild(nameText);
+    div.appendChild(nameCell);
+
+    const revCell = document.createElement('div');
+    revCell.className = 'cell rev';
+    revCell.textContent = node.rev || '';
+    div.appendChild(revCell);
+
+    const dateCell = document.createElement('div');
+    dateCell.className = 'cell date';
+    dateCell.textContent = formatNodeDate(node);
+    div.appendChild(dateCell);
+
+    const authorCell = document.createElement('div');
+    authorCell.className = 'cell author';
+    authorCell.textContent = node.author || '';
+    div.appendChild(authorCell);
+
+    return div;
+  }
+
+  function currentTreeIndex() {
+    return state.rows.findIndex((row) => row.type === 'node' && row.node.url === state.selectedUrl);
+  }
+
+  function snapToNodeIndex(target, direction) {
+    if (state.rows.length === 0) {
+      return -1;
+    }
+    const clamped = Math.max(0, Math.min(state.rows.length - 1, target));
+    if (state.rows[clamped].type === 'node') {
+      return clamped;
+    }
+    const step = direction >= 0 ? 1 : -1;
+    for (let i = clamped; i >= 0 && i < state.rows.length; i += step) {
+      if (state.rows[i].type === 'node') {
+        return i;
+      }
+    }
+    for (let i = clamped; i >= 0 && i < state.rows.length; i -= step) {
+      if (state.rows[i].type === 'node') {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  function scrollSelectedIntoView() {
+    if (!state.selectedUrl) {
+      return;
+    }
+    const index = state.rows.findIndex((row) => row.type === 'node' && row.node.url === state.selectedUrl);
+    if (index < 0) {
+      return;
+    }
+    const viewport = el.treeViewport;
+    const top = index * ROW_H;
+    const viewHeight = viewport.clientHeight || 0;
+    if (top < viewport.scrollTop) {
+      viewport.scrollTop = top;
+    } else if (top + ROW_H > viewport.scrollTop + viewHeight) {
+      viewport.scrollTop = top + ROW_H - viewHeight;
+    }
+  }
+
+  function setSelection(url, options = {}) {
+    if (!url || !state.nodes.has(url)) {
+      state.selectedUrl = null;
+    } else {
+      state.selectedUrl = url;
+    }
+    if (options.scroll !== false) {
+      scrollSelectedIntoView();
+    }
+    renderTreeWindow();
+    if (options.preview !== false) {
+      updatePreviewForSelection();
+    }
+  }
+
+  function moveTreeBy(delta) {
+    const current = currentTreeIndex();
+    if (current < 0) {
+      const target = snapToNodeIndex(delta >= 0 ? 0 : state.rows.length - 1, delta >= 0 ? 1 : -1);
+      if (target >= 0) {
+        setSelection(state.rows[target].node.url);
+      }
+      return;
+    }
+    const target = snapToNodeIndex(current + delta, delta);
+    if (target >= 0 && target !== current) {
+      setSelection(state.rows[target].node.url);
+    }
+  }
+
+  function moveTreeTo(edge) {
+    if (state.rows.length === 0) {
+      return;
+    }
+    const target =
+      edge === 'top' ? snapToNodeIndex(0, 1) : snapToNodeIndex(state.rows.length - 1, -1);
+    if (target >= 0) {
+      setSelection(state.rows[target].node.url);
+    }
+  }
+
+  function treeExpandSelected() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (node && node.isDir) {
+      expandNode(node.url);
+    }
+  }
+
+  function treeCollapseOrParent() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      return;
+    }
+    if (node.isDir && state.expanded.has(node.url)) {
+      collapseNode(node.url);
+      return;
+    }
+    const parentUrl = node.parentUrl;
+    if (parentUrl && state.nodes.has(parentUrl) && isNodeVisible(parentUrl)) {
+      setSelection(parentUrl);
+    }
+  }
+
+  function treeActivateSelected() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      return;
+    }
+    if (node.isDir) {
+      expandNode(node.url);
+    } else {
+      openInBrowser(node.url);
+    }
+  }
+
+  function applyTreeFilter(rawValue) {
+    const previousActive = state.filter.trim().length > 0;
+    const nextActive = rawValue.trim().length > 0;
+    state.filter = rawValue;
+    el.treeFilterClear.classList.toggle('hidden', rawValue.length === 0);
+
+    if (!previousActive && nextActive) {
+      state.filterPrevSelected = state.selectedUrl;
+    } else if (previousActive && !nextActive) {
+      const restore = state.filterPrevSelected;
+      state.filterPrevSelected = null;
+      if (restore && state.nodes.has(restore)) {
+        state.selectedUrl = restore;
+      }
+    }
+
+    renderTree();
+    if (!nextActive && state.selectedUrl && !isNodeVisible(state.selectedUrl)) {
+      state.selectedUrl = firstNodeUrl();
+      renderTreeWindow();
+    }
+    scrollSelectedIntoView();
+    renderTreeWindow();
+    updatePreviewForSelection();
+  }
+
+  function pageSizeTree() {
+    return Math.max(1, Math.floor((el.treeViewport.clientHeight || ROW_H * 10) / ROW_H));
+  }
+
+  // ---------- ブラウザ・コピー ----------
+  function openInBrowser(url) {
+    call('openExternal', { url }).catch((error) => {
+      showToast(`ブラウザを起動できません: ${error.message}`);
+    });
+  }
+
+  function copySelectedUrl() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      showToast('コピーする項目が選択されていません');
+      return;
+    }
+    call('copyText', { text: node.url })
+      .then(() => showToast('URLをコピーしました'))
+      .catch((error) => showToast(`コピーに失敗しました: ${error.message}`));
+  }
+
+  // ---------- コンテキストメニュー ----------
+  function contextMenuOpen() {
+    return !el.contextMenu.classList.contains('hidden');
+  }
+
+  function hideContextMenu() {
+    if (contextMenuOpen()) {
+      el.contextMenu.classList.add('hidden');
+    }
+    state.contextNodeUrl = null;
+  }
+
+  function addMenuItem(label, action, shortcut) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'menu-item';
+    button.setAttribute('role', 'menuitem');
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = label;
+    button.appendChild(labelSpan);
+    if (shortcut) {
+      const shortcutSpan = document.createElement('span');
+      shortcutSpan.className = 'menu-shortcut';
+      shortcutSpan.textContent = shortcut;
+      button.appendChild(shortcutSpan);
+    }
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hideContextMenu();
+      action();
+    });
+    el.contextMenu.appendChild(button);
+  }
+
+  function showContextMenu(node, x, y) {
+    state.contextNodeUrl = node.url;
+    el.contextMenu.replaceChildren();
+    if (node.isDir) {
+      const expanded = state.expanded.has(node.url);
+      addMenuItem(expanded ? '閉じる' : '展開', () => toggleFolder(node.url));
+    }
+    addMenuItem('ブラウザで開く', () => openInBrowser(node.url), 'Enter');
+    addMenuItem('URLのコピー', () => copySelectedUrl(), 'y');
+    el.contextMenu.classList.remove('hidden');
+    const rect = el.contextMenu.getBoundingClientRect();
+    const left = Math.min(x, window.innerWidth - rect.width - 6);
+    const top = Math.min(y, window.innerHeight - rect.height - 6);
+    el.contextMenu.style.left = `${Math.max(4, left)}px`;
+    el.contextMenu.style.top = `${Math.max(4, top)}px`;
+  }
+
+  // ---------- プレビュー ----------
+  function cancelPreviewRequest() {
+    if (state.preview.requestId !== null) {
+      const id = state.preview.requestId;
+      state.preview.requestId = null;
+      call('cancel', { id }).catch(() => {});
+    }
+  }
+
+  function resetPreviewData(clearFilter) {
+    const preview = state.preview;
+    preview.nodeUrl = null;
+    preview.nodeName = '';
+    preview.status = 'idle';
+    preview.lines = [];
+    preview.filtered = [];
+    preview.cursor = 0;
+    preview.encoding = '';
+    preview.truncated = false;
+    preview.size = -1;
+    preview.error = '';
+    if (clearFilter) {
+      preview.filter = '';
+      el.previewFilter.value = '';
+      el.previewFilterClear.classList.add('hidden');
+    }
+  }
+
+  function splitLines(text) {
+    if (!text) {
+      return [];
+    }
+    const lines = text.split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+      lines.pop();
+    }
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].endsWith('\r')) {
+        lines[i] = lines[i].slice(0, -1);
+      }
+    }
+    return lines;
+  }
+
+  function applyPreviewFilter() {
+    const preview = state.preview;
+    const keyword = preview.filter.trim().toLowerCase();
+    const indices = [];
+    if (!keyword) {
+      for (let i = 0; i < preview.lines.length; i += 1) {
+        indices.push(i);
+      }
+    } else {
+      for (let i = 0; i < preview.lines.length; i += 1) {
+        if (preview.lines[i].toLowerCase().includes(keyword)) {
+          indices.push(i);
+        }
+      }
+    }
+    preview.filtered = indices;
+    preview.cursor = 0;
+  }
+
+  function updatePreviewChrome() {
+    const preview = state.preview;
+    el.previewTitle.textContent = preview.nodeName || '';
+    el.previewTitle.title = preview.nodeName || '';
+    if ((preview.status === 'ready' || preview.status === 'binary') && preview.truncated) {
+      el.previewNotice.textContent =
+        `ファイルサイズが上限（${formatBytes(state.settings.previewMaxBytes)}）を超えたため、先頭部分のみ表示しています。`;
+      el.previewNotice.classList.remove('hidden');
+    } else {
+      el.previewNotice.classList.add('hidden');
+      el.previewNotice.textContent = '';
+    }
+  }
+
+  function showPreviewEmpty(title, sub) {
+    el.previewEmptyTitle.textContent = title;
+    el.previewEmptySub.textContent = sub || '';
+    el.previewEmpty.classList.remove('hidden');
+    el.previewContent.replaceChildren();
+  }
+
+  function hidePreviewEmpty() {
+    el.previewEmpty.classList.add('hidden');
+  }
+
+  function renderPreview() {
+    updatePreviewChrome();
+    const preview = state.preview;
+    if (preview.status === 'loading') {
+      showPreviewEmpty('読み込み中…', preview.nodeName);
+      return;
+    }
+    if (preview.status === 'folder') {
+      showPreviewEmpty('フォルダはプレビューできません', preview.nodeName);
+      return;
+    }
+    if (preview.status === 'unsupported') {
+      showPreviewEmpty(
+        'プレビュー対象外の拡張子です',
+        `「${preview.nodeName}」はプレビュー対象外です。\n設定（F10）の「プレビュー対象拡張子」に追加すると表示できます。`
+      );
+      return;
+    }
+    if (preview.status === 'binary') {
+      showPreviewEmpty('このファイルは表示できません', 'バイナリファイルと判定されました。');
+      return;
+    }
+    if (preview.status === 'error') {
+      showPreviewEmpty('プレビューを読み込めませんでした', preview.error);
+      return;
+    }
+    if (preview.status === 'empty') {
+      showPreviewEmpty('内容がありません', '');
+      return;
+    }
+    if (preview.status === 'ready') {
+      if (preview.filtered.length === 0) {
+        showPreviewEmpty('一致する行がありません', `キーワード: ${preview.filter.trim()}`);
+        return;
+      }
+      hidePreviewEmpty();
+      renderPreviewWindow();
+      return;
+    }
+    hidePreviewEmpty();
+    el.previewContent.replaceChildren();
+  }
+
+  function renderPreviewWindow() {
+    const preview = state.preview;
+    if (preview.status !== 'ready') {
+      return;
+    }
+    const total = preview.filtered.length;
+    if (total === 0) {
+      el.previewContent.replaceChildren();
+      return;
+    }
+    const viewport = el.previewViewport;
+    const scrollTop = viewport.scrollTop;
+    const viewHeight = viewport.clientHeight || 600;
+    const start = Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN);
+    const end = Math.min(total, Math.ceil((scrollTop + viewHeight) / LINE_H) + OVERSCAN);
+    const keyword = preview.filter.trim();
+    const fragment = document.createDocumentFragment();
+
+    const topSpacer = document.createElement('div');
+    topSpacer.className = 'preview-spacer';
+    topSpacer.style.height = `${start * LINE_H}px`;
+    fragment.appendChild(topSpacer);
+
+    for (let i = start; i < end; i += 1) {
+      const originalIndex = preview.filtered[i];
+      const row = document.createElement('div');
+      row.className = 'preview-line';
+      row.dataset.filteredIndex = String(i);
+      if (i === preview.cursor) {
+        row.classList.add('current');
+      }
+      const gutter = document.createElement('span');
+      gutter.className = 'gutter';
+      gutter.textContent = String(originalIndex + 1);
+      const textSpan = document.createElement('span');
+      textSpan.className = 'line-text';
+      appendHighlighted(textSpan, preview.lines[originalIndex], keyword);
+      row.appendChild(gutter);
+      row.appendChild(textSpan);
+      fragment.appendChild(row);
+    }
+
+    const bottomSpacer = document.createElement('div');
+    bottomSpacer.className = 'preview-spacer';
+    bottomSpacer.style.height = `${(total - end) * LINE_H}px`;
+    fragment.appendChild(bottomSpacer);
+
+    el.previewContent.replaceChildren(fragment);
+  }
+
+  function ensurePreviewCursorVisible() {
+    const preview = state.preview;
+    if (preview.filtered.length === 0) {
+      return;
+    }
+    const viewport = el.previewViewport;
+    const top = preview.cursor * LINE_H;
+    const viewHeight = viewport.clientHeight || 0;
+    if (top < viewport.scrollTop) {
+      viewport.scrollTop = top;
+    } else if (top + LINE_H > viewport.scrollTop + viewHeight) {
+      viewport.scrollTop = top + LINE_H - viewHeight;
+    }
+  }
+
+  function movePreviewBy(delta) {
+    const preview = state.preview;
+    if (preview.status !== 'ready' || preview.filtered.length === 0) {
+      return;
+    }
+    preview.cursor = Math.max(0, Math.min(preview.filtered.length - 1, preview.cursor + delta));
+    ensurePreviewCursorVisible();
+    renderPreviewWindow();
+  }
+
+  function movePreviewTo(edge) {
+    const preview = state.preview;
+    if (preview.status !== 'ready' || preview.filtered.length === 0) {
+      return;
+    }
+    preview.cursor = edge === 'top' ? 0 : preview.filtered.length - 1;
+    ensurePreviewCursorVisible();
+    renderPreviewWindow();
+  }
+
+  function pageSizePreview() {
+    return Math.max(1, Math.floor((el.previewViewport.clientHeight || LINE_H * 10) / LINE_H));
+  }
+
+  function copyCurrentLine() {
+    const preview = state.preview;
+    if (preview.status !== 'ready' || preview.filtered.length === 0) {
+      showToast('コピーする行がありません');
+      return;
+    }
+    const originalIndex = preview.filtered[preview.cursor];
+    const text = preview.lines[originalIndex] !== undefined ? preview.lines[originalIndex] : '';
+    call('copyText', { text })
+      .then(() => showToast('行をコピーしました'))
+      .catch((error) => showToast(`コピーに失敗しました: ${error.message}`));
+  }
+
+  function loadPreview(node) {
+    cancelPreviewRequest();
+    const preview = state.preview;
+    preview.nodeUrl = node.url;
+    preview.nodeName = node.name;
+    preview.status = 'loading';
+    preview.lines = [];
+    preview.filtered = [];
+    preview.cursor = 0;
+    preview.encoding = '';
+    preview.truncated = false;
+    preview.size = -1;
+    preview.error = '';
+    el.previewViewport.scrollTop = 0;
+    el.previewViewport.scrollLeft = 0;
+    renderPreview();
+
+    const request = createRequest('readFile', { url: node.url });
+    const requestId = request.id;
+    preview.requestId = requestId;
+    request.promise
+      .then((result) => {
+        if (preview.requestId !== requestId) {
+          return;
+        }
+        preview.requestId = null;
+        if (state.selectedUrl !== node.url) {
+          return;
+        }
+        preview.encoding = result.encoding || '';
+        preview.truncated = Boolean(result.truncated);
+        preview.size = typeof result.size === 'number' ? result.size : -1;
+        if (result.binary) {
+          preview.status = 'binary';
+          preview.lines = [];
+          preview.filtered = [];
+          renderPreview();
+          return;
+        }
+        const lines = splitLines(result.content || '');
+        preview.lines = lines;
+        applyPreviewFilter();
+        preview.status = lines.length === 0 ? 'empty' : 'ready';
+        el.previewViewport.scrollTop = 0;
+        el.previewViewport.scrollLeft = 0;
+        renderPreview();
+      })
+      .catch((error) => {
+        if (preview.requestId !== requestId) {
+          return;
+        }
+        preview.requestId = null;
+        if (error.code === 'cancelled') {
+          if (preview.nodeUrl === node.url && preview.status === 'loading') {
+            preview.status = 'idle';
+            renderPreview();
+          }
+          return;
+        }
+        preview.status = 'error';
+        preview.error = error.message || '読み込みに失敗しました';
+        renderPreview();
+      });
+  }
+
+  function updatePreviewForSelection() {
+    const preview = state.preview;
+    if (!preview.open) {
+      return;
+    }
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      cancelPreviewRequest();
+      resetPreviewData(false);
+      renderPreview();
+      return;
+    }
+    if (node.isDir) {
+      cancelPreviewRequest();
+      resetPreviewData(false);
+      preview.status = 'folder';
+      preview.nodeUrl = node.url;
+      preview.nodeName = node.name;
+      renderPreview();
+      return;
+    }
+    if (!isPreviewTarget(node)) {
+      cancelPreviewRequest();
+      resetPreviewData(false);
+      preview.status = 'unsupported';
+      preview.nodeUrl = node.url;
+      preview.nodeName = node.name;
+      renderPreview();
+      return;
+    }
+    if (preview.nodeUrl === node.url && (preview.status === 'ready' || preview.status === 'loading')) {
+      return;
+    }
+    loadPreview(node);
+  }
+
+  function applySplitLayout() {
+    el.treePane.style.flex = `0 0 ${(state.splitRatio * 100).toFixed(3)}%`;
+    el.previewPane.style.flex = '1 1 0';
+  }
+
+  function openPreview() {
+    if (state.preview.open) {
+      return;
+    }
+    state.preview.open = true;
+    el.previewPane.classList.remove('hidden');
+    el.splitter.classList.remove('hidden');
+    el.previewFilter.value = state.preview.filter;
+    el.previewFilterClear.classList.toggle('hidden', state.preview.filter.length === 0);
+    applySplitLayout();
+    updatePreviewForSelection();
+  }
+
+  function closePreview(focusTreeAfter) {
+    if (!state.preview.open) {
+      return;
+    }
+    state.preview.open = false;
+    cancelPreviewRequest();
+    if (state.preview.status === 'loading') {
+      state.preview.status = 'idle';
+      state.preview.nodeUrl = null;
+    }
+    hideContextMenu();
+    el.previewPane.classList.add('hidden');
+    el.splitter.classList.add('hidden');
+    el.treePane.style.flex = '';
+    if (focusTreeAfter) {
+      focusTree();
+    }
+  }
+
+  function togglePreview() {
+    if (state.preview.open) {
+      closePreview(true);
+    } else {
+      openPreview();
+    }
+  }
+
+  // ---------- フォーカス・モーダル ----------
+  function focusTree() {
+    el.treeViewport.focus({ preventScroll: true });
+  }
+
+  function focusPreview() {
+    if (state.preview.open) {
+      el.previewViewport.focus({ preventScroll: true });
+    } else {
+      focusTree();
+    }
+  }
+
+  function requestImeOff() {
+    call('setImeOff', {}).catch(() => {});
+  }
+
+  function isPreviewFocused() {
+    const active = document.activeElement;
+    return state.preview.open && active !== null && (active === el.previewViewport || el.previewViewport.contains(active));
+  }
+
+  function openSettingsModal() {
+    hideContextMenu();
+    state.focusedBeforeModal = document.activeElement;
+    syncSettingsForm();
+    el.helpModal.classList.add('hidden');
+    el.settingsModal.classList.remove('hidden');
+    el.modalOverlay.classList.remove('hidden');
+    state.modal = 'settings';
+    el.setStartUrl.focus();
+  }
+
+  function openHelpModal() {
+    hideContextMenu();
+    state.focusedBeforeModal = document.activeElement;
+    el.settingsModal.classList.add('hidden');
+    el.helpModal.classList.remove('hidden');
+    el.modalOverlay.classList.remove('hidden');
+    state.modal = 'help';
+    el.helpClose.focus();
+  }
+
+  function closeModal() {
+    if (state.modal === null) {
+      return;
+    }
+    const target = state.focusedBeforeModal;
+    state.focusedBeforeModal = null;
+    state.modal = null;
+    el.modalOverlay.classList.add('hidden');
+    el.settingsModal.classList.add('hidden');
+    el.helpModal.classList.add('hidden');
+    if (target && target !== el.settingsBtn && target !== el.helpClose && document.contains(target) && typeof target.focus === 'function') {
+      target.focus({ preventScroll: true });
+    } else if (state.preview.open && target === el.previewViewport) {
+      focusPreview();
+    } else {
+      focusTree();
+    }
+  }
+
+  // ---------- キー操作 ----------
+  function onKeyDown(event) {
+    const key = event.key;
+
+    if (state.modal !== null) {
+      if (key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+      }
+      return;
+    }
+
+    if (contextMenuOpen()) {
+      if (key === 'Escape') {
+        event.preventDefault();
+        hideContextMenu();
+        return;
+      }
+      hideContextMenu();
+    }
+
+    const target = event.target;
+    if (target === el.treeFilter) {
+      if (key === 'ArrowDown' || key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+        event.preventDefault();
+        el.treeFilter.blur();
+        focusTree();
+      }
+      return;
+    }
+    if (target === el.previewFilter) {
+      if (key === 'ArrowDown' || key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+        event.preventDefault();
+        el.previewFilter.blur();
+        focusPreview();
+      }
+      return;
+    }
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      return;
+    }
+    if (event.isComposing) {
+      return;
+    }
+
+    const now = performance.now();
+    const ctrlOnly = event.ctrlKey && !event.altKey && !event.metaKey;
+    if (ctrlOnly && !event.shiftKey && key.toLowerCase() === 'w') {
+      event.preventDefault();
+      state.pendingCtrlW = now;
+      state.pendingG = null;
+      return;
+    }
+    if (ctrlOnly && !event.shiftKey && key.toLowerCase() === 'c') {
+      event.preventDefault();
+      if (isPreviewFocused()) {
+        copyCurrentLine();
+      } else {
+        copySelectedUrl();
+      }
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey) {
+      state.pendingCtrlW = null;
+      return;
+    }
+
+    const pendingCtrlW = state.pendingCtrlW !== null && now - state.pendingCtrlW < G_TIMEOUT_MS;
+    if (pendingCtrlW && (key === 'l' || key === 'h')) {
+      state.pendingCtrlW = null;
+      event.preventDefault();
+      if (key === 'l') {
+        if (state.preview.open) {
+          focusPreview();
+        }
+      } else {
+        focusTree();
+      }
+      return;
+    }
+    state.pendingCtrlW = null;
+
+    const pendingG = state.pendingG !== null && now - state.pendingG < G_TIMEOUT_MS;
+    if (pendingG && key === 'g') {
+      state.pendingG = null;
+      event.preventDefault();
+      if (isPreviewFocused()) {
+        movePreviewTo('top');
+      } else {
+        moveTreeTo('top');
+      }
+      return;
+    }
+    if (pendingG && key === 'a') {
+      state.pendingG = null;
+      event.preventDefault();
+      openSettingsModal();
+      return;
+    }
+    if (key === 'g' && !event.shiftKey) {
+      state.pendingG = now;
+      event.preventDefault();
+      return;
+    }
+    state.pendingG = null;
+
+    if (key === 'F10') {
+      event.preventDefault();
+      openSettingsModal();
+      return;
+    }
+    if (key === '?') {
+      event.preventDefault();
+      openHelpModal();
+      return;
+    }
+
+    if (isPreviewFocused()) {
+      switch (key) {
+        case 'ArrowUp':
+        case 'k':
+          event.preventDefault();
+          movePreviewBy(-1);
+          break;
+        case 'ArrowDown':
+        case 'j':
+          event.preventDefault();
+          movePreviewBy(1);
+          break;
+        case 'PageUp':
+          event.preventDefault();
+          movePreviewBy(-pageSizePreview());
+          break;
+        case 'PageDown':
+          event.preventDefault();
+          movePreviewBy(pageSizePreview());
+          break;
+        case 'Home':
+          event.preventDefault();
+          movePreviewTo('top');
+          break;
+        case 'End':
+        case 'G':
+          event.preventDefault();
+          movePreviewTo('bottom');
+          break;
+        case '/':
+          event.preventDefault();
+          el.previewFilter.focus();
+          el.previewFilter.select();
+          break;
+        case 'p':
+          event.preventDefault();
+          closePreview(true);
+          break;
+        case 'Escape':
+          event.preventDefault();
+          focusTree();
+          break;
+        case 'y':
+          event.preventDefault();
+          copyCurrentLine();
+          break;
+        default:
+          break;
+      }
+      return;
+    }
+
+    switch (key) {
+      case 'ArrowUp':
+      case 'k':
+        event.preventDefault();
+        moveTreeBy(-1);
+        break;
+      case 'ArrowDown':
+      case 'j':
+        event.preventDefault();
+        moveTreeBy(1);
+        break;
+      case 'ArrowRight':
+      case 'l':
+        event.preventDefault();
+        treeExpandSelected();
+        break;
+      case 'ArrowLeft':
+      case 'h':
+        event.preventDefault();
+        treeCollapseOrParent();
+        break;
+      case 'Enter':
+        event.preventDefault();
+        treeActivateSelected();
+        break;
+      case '/':
+        event.preventDefault();
+        el.treeFilter.focus();
+        el.treeFilter.select();
+        break;
+      case 'Home':
+        event.preventDefault();
+        moveTreeTo('top');
+        break;
+      case 'End':
+      case 'G':
+        event.preventDefault();
+        moveTreeTo('bottom');
+        break;
+      case 'PageDown':
+        event.preventDefault();
+        moveTreeBy(pageSizeTree());
+        break;
+      case 'PageUp':
+        event.preventDefault();
+        moveTreeBy(-pageSizeTree());
+        break;
+      case 'p':
+        event.preventDefault();
+        togglePreview();
+        break;
+      case 'y':
+        event.preventDefault();
+        copySelectedUrl();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---------- イベントバインド ----------
+  function bindEvents() {
+    el.treeViewport.addEventListener('scroll', scheduleRenderTreeWindow);
+    el.treeViewport.addEventListener('click', (event) => {
+      const row = event.target.closest('.tree-row');
+      if (!row) {
+        focusTree();
+        return;
+      }
+      if (row.dataset.statusUrl) {
+        if (row.dataset.statusKind === 'error') {
+          loadDirectory(row.dataset.statusUrl, false);
+        }
+        focusTree();
+        return;
+      }
+      const url = row.dataset.url;
+      if (url && state.nodes.has(url)) {
+        focusTree();
+        setSelection(url);
+      }
+    });
+    el.treeViewport.addEventListener('dblclick', (event) => {
+      const row = event.target.closest('.tree-row');
+      if (!row || !row.dataset.url) {
+        return;
+      }
+      const node = state.nodes.get(row.dataset.url);
+      if (!node) {
+        return;
+      }
+      event.preventDefault();
+      if (node.isDir) {
+        toggleFolder(node.url);
+      } else {
+        openInBrowser(node.url);
+      }
+    });
+    el.treeViewport.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      const row = event.target.closest('.tree-row');
+      if (!row || !row.dataset.url) {
+        hideContextMenu();
+        return;
+      }
+      const node = state.nodes.get(row.dataset.url);
+      if (!node) {
+        return;
+      }
+      setSelection(node.url);
+      focusTree();
+      showContextMenu(node, event.clientX, event.clientY);
+    });
+
+    el.treeEmpty.addEventListener('click', () => {
+      if (state.root.error) {
+        resetTreeAndLoad();
+      } else if (!state.rootUrl) {
+        openSettingsModal();
+      }
+    });
+
+    el.treeFilter.addEventListener('input', () => {
+      applyTreeFilter(el.treeFilter.value);
+    });
+    el.treeFilterClear.addEventListener('click', () => {
+      el.treeFilter.value = '';
+      applyTreeFilter('');
+      el.treeFilter.focus();
+    });
+    el.settingsBtn.addEventListener('click', () => openSettingsModal());
+
+    el.previewViewport.addEventListener('scroll', () => {
+      window.requestAnimationFrame(renderPreviewWindow);
+    });
+    el.previewViewport.addEventListener('click', (event) => {
+      const row = event.target.closest('.preview-line');
+      if (!row) {
+        focusPreview();
+        return;
+      }
+      const index = Number(row.dataset.filteredIndex);
+      focusPreview();
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed) {
+        return;
+      }
+      if (Number.isInteger(index) && state.preview.status === 'ready' && state.preview.filtered.length > 0) {
+        state.preview.cursor = Math.max(0, Math.min(state.preview.filtered.length - 1, index));
+        renderPreviewWindow();
+      }
+    });
+    el.previewViewport.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+    });
+
+    el.previewFilter.addEventListener('input', () => {
+      state.preview.filter = el.previewFilter.value;
+      el.previewFilterClear.classList.toggle('hidden', el.previewFilter.value.length === 0);
+      applyPreviewFilter();
+      el.previewViewport.scrollTop = 0;
+      el.previewViewport.scrollLeft = 0;
+      renderPreview();
+    });
+    el.previewFilterClear.addEventListener('click', () => {
+      el.previewFilter.value = '';
+      state.preview.filter = '';
+      el.previewFilterClear.classList.add('hidden');
+      applyPreviewFilter();
+      el.previewViewport.scrollTop = 0;
+      el.previewViewport.scrollLeft = 0;
+      renderPreview();
+      el.previewFilter.focus();
+    });
+
+    // スプリッタのドラッグ
+    el.splitter.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      const layoutRect = el.layout.getBoundingClientRect();
+      const onMove = (moveEvent) => {
+        const ratio = Math.max(0.22, Math.min(0.78, (moveEvent.clientX - layoutRect.left) / layoutRect.width));
+        state.splitRatio = ratio;
+        applySplitLayout();
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.classList.remove('resizing');
+      };
+      document.body.classList.add('resizing');
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+
+    // 設定モーダル
+    el.settingsClose.addEventListener('click', closeModal);
+    el.helpClose.addEventListener('click', closeModal);
+    el.setStartUrl.addEventListener('input', () => {
+      state.settings.startUrl = el.setStartUrl.value;
+      saveSetting('startUrl', el.setStartUrl.value, true);
+    });
+    el.setUsername.addEventListener('input', () => {
+      state.settings.username = el.setUsername.value;
+      saveSetting('username', el.setUsername.value, true);
+    });
+    el.setPassword.addEventListener('input', () => {
+      state.settings.password = el.setPassword.value;
+      saveSetting('password', el.setPassword.value, true);
+    });
+    el.setExtensions.addEventListener('input', () => {
+      const parsed = parseExtensions(el.setExtensions.value);
+      state.settings.previewExtensions = parsed;
+      saveSetting('previewExtensions', parsed, false);
+      if (state.preview.open) {
+        updatePreviewForSelection();
+      }
+    });
+    el.setExtensions.addEventListener('blur', () => {
+      el.setExtensions.value = (state.settings.previewExtensions || []).join(', ');
+    });
+    el.setMaxKb.addEventListener('input', () => {
+      const raw = el.setMaxKb.value.trim();
+      if (!/^\d+$/.test(raw)) {
+        setMaxHint('1〜65536 の整数で入力してください。', true);
+        return;
+      }
+      const kb = Number(raw);
+      if (!Number.isInteger(kb) || kb < 1 || kb > 65536) {
+        setMaxHint('1〜65536 の整数で入力してください。', true);
+        return;
+      }
+      setMaxHint('初期値は 2048 KB (2 MiB) です。超過分は先頭のみ表示します。', false);
+      state.settings.previewMaxBytes = kb * 1024;
+      saveSetting('previewMaxBytes', state.settings.previewMaxBytes, false);
+      schedulePreviewReload();
+    });
+
+    // コンテキストメニューを閉じる
+    document.addEventListener('mousedown', (event) => {
+      if (contextMenuOpen() && !el.contextMenu.contains(event.target)) {
+        hideContextMenu();
+      }
+    }, true);
+    window.addEventListener('blur', hideContextMenu);
+    window.addEventListener('resize', hideContextMenu);
+    window.addEventListener('resize', scheduleRenderTreeWindow);
+
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', (event) => {
+      const target = event.target;
+      if (
+        target === el.treeFilter ||
+        target === el.previewFilter ||
+        target === el.treeViewport ||
+        target === el.previewViewport
+      ) {
+        requestImeOff();
+      }
+    });
+    document.addEventListener('focusout', (event) => {
+      const target = event.target;
+      if (target === el.treeFilter || target === el.previewFilter) {
+        requestImeOff();
+      }
+    });
+  }
+
+  // ---------- 初期化 ----------
+  async function init() {
+    bindEvents();
+    if (!webview) {
+      showTreeEmpty('WebView2 に接続できません', 'WebView2 ブリッジが利用できません。');
+      return;
+    }
+    try {
+      const rawSettings = await call('getSettings', {});
+      mergeSettings(rawSettings || {});
+      syncSettingsForm();
+      if (!state.settings.startUrl.trim()) {
+        resetTreeAndLoad();
+        openSettingsModal();
+      } else {
+        resetTreeAndLoad();
+      }
+    } catch (error) {
+      showTreeEmpty('設定の読み込みに失敗しました', error.message || String(error));
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

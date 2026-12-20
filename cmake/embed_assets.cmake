@@ -1,0 +1,46 @@
+# web ディレクトリ配下の資産を C++ のバイト配列として埋め込むスクリプト
+if(NOT DEFINED WEB_DIR OR NOT DEFINED OUT_CPP OR NOT DEFINED OUT_H OR NOT DEFINED WEB_FILES)
+  message(FATAL_ERROR "WEB_DIR, OUT_CPP, OUT_H, WEB_FILES を指定してください")
+endif()
+
+set(header_text "#pragma once\n#include <cstddef>\nnamespace svnwalker::web {\nstruct EmbeddedAsset {\n  const char* path;\n  const char* mime;\n  const unsigned char* data;\n  std::size_t size;\n};\nconst EmbeddedAsset* FindAsset(const char* path);\n}\n")
+file(WRITE "${OUT_H}" "${header_text}")
+
+set(cpp_text "#include \"WebAssets.h\"\n\n#include <cstring>\n\nnamespace svnwalker::web {\nnamespace {\n\n")
+set(table_entries "")
+
+foreach(name IN LISTS WEB_FILES)
+  set(file_path "${WEB_DIR}/${name}")
+  if(NOT EXISTS "${file_path}")
+    message(FATAL_ERROR "埋め込み対象が見つかりません: ${file_path}")
+  endif()
+  file(READ "${file_path}" content HEX)
+  string(LENGTH "${content}" hex_len)
+  math(EXPR byte_count "${hex_len} / 2")
+  if(byte_count GREATER 0)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${content}")
+  else()
+    set(bytes "0x00")
+  endif()
+
+  get_filename_component(ext "${name}" EXT)
+  if(ext STREQUAL ".html")
+    set(mime "text/html; charset=utf-8")
+  elseif(ext STREQUAL ".css")
+    set(mime "text/css; charset=utf-8")
+  elseif(ext STREQUAL ".js")
+    set(mime "text/javascript; charset=utf-8")
+  elseif(ext STREQUAL ".svg")
+    set(mime "image/svg+xml")
+  else()
+    set(mime "application/octet-stream")
+  endif()
+
+  string(MAKE_C_IDENTIFIER "${name}" ident)
+  string(APPEND cpp_text "const unsigned char kAsset_${ident}[] = {${bytes}};\n")
+  string(APPEND table_entries "  {\"/${name}\", \"${mime}\", kAsset_${ident}, ${byte_count}},\n")
+endforeach()
+
+string(APPEND cpp_text "const EmbeddedAsset kAssets[] = {\n${table_entries}};\n}  // namespace\n\nconst EmbeddedAsset* FindAsset(const char* path) {\n  for (const auto& asset : kAssets) {\n    if (std::strcmp(asset.path, path) == 0) {\n      return &asset;\n    }\n  }\n  return nullptr;\n}\n}  // namespace svnwalker::web\n")
+
+file(WRITE "${OUT_CPP}" "${cpp_text}")
