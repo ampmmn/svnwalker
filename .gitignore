@@ -1,0 +1,13 @@
+/dist/
+/src/frontend/node_modules/
+/src/frontend/.vite/
+/src/frontend/.test-build/
+/src/frontend/dist/
+/src/frontend/*.tsbuildinfo
+/src/generated/
+/src/obj/
+/src/.vs/
+/build/
+/tests/obj/
+opencode.json
+*.user
