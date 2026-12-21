@@ -52,24 +52,26 @@ test('ツリービューの偶数行目に even クラスが付与される', as
   );
 });
 
-test('フィルター適用後は絞り込み後の表示順で偶数行目が決まる', async () => {
+test('フォルダ展開後の表示順で偶数行目が決まる', async () => {
   const harness = createAppHarness();
   await harness.start();
   await harness.respondTo('listDirectory', {
-    result: ['keep-one.txt', 'keep-two.txt', 'other1.txt', 'other2.txt'].map((name) => makeNode(name, false)),
+    result: [makeNode('folder/', true), makeNode('after.txt', false)],
   });
 
-  const filter = harness.getElement('tree-filter');
-  filter.value = 'keep';
-  dispatchElementEvent(filter, 'input');
+  dispatchKey(harness, 'ArrowRight');
+  await harness.respondTo('listDirectory', {
+    result: [makeNode('inside.txt', false, `${START_URL}folder/`)],
+  });
 
   const rows = harness.getElement('tree-content').children;
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].dataset.url, `${START_URL}keep-one.txt`);
-  assert.equal(rows[1].dataset.url, `${START_URL}keep-two.txt`);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].dataset.url, `${START_URL}folder/`);
+  assert.equal(rows[1].dataset.url, `${START_URL}folder/inside.txt`);
+  assert.equal(rows[2].dataset.url, `${START_URL}after.txt`);
   assert.deepEqual(
     rows.map((row) => row.classList.contains('even')),
-    [false, true]
+    [false, true, false]
   );
 });
 

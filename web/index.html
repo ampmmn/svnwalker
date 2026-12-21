@@ -10,11 +10,6 @@
   <div id="layout">
     <section id="tree-pane" class="pane">
       <div class="pane-toolbar">
-        <div class="filter-box" id="tree-filter-box">
-          <span class="filter-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.3 10.3 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-          <input id="tree-filter" class="filter-input" type="text" placeholder="ツリーをフィルター (/)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="ツリーフィルター">
-          <button id="tree-filter-clear" class="filter-clear hidden" type="button" title="フィルターをクリア" aria-label="フィルターをクリア">×</button>
-        </div>
         <button id="settings-btn" class="icon-btn" type="button" title="アプリ設定 (F10 / ga)" aria-label="アプリ設定">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.07 7.07 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
         </button>
@@ -34,6 +29,19 @@
           <div id="tree-empty-title" class="empty-title"></div>
           <div id="tree-empty-sub" class="empty-sub"></div>
         </div>
+      </div>
+      <div id="tree-search-pane" class="tree-search-pane hidden" aria-label="ツリー検索">
+        <div class="tree-search-head">
+          <div class="filter-box" id="tree-search-box">
+            <span class="filter-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.3 10.3 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <input id="tree-search-input" class="filter-input" type="text" placeholder="現在の階層を検索 (Ctrl-F /)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="ツリー検索キーワード">
+          </div>
+          <label class="tree-search-all-label" for="tree-search-all">
+            <input id="tree-search-all" class="tree-search-all-check" type="checkbox">
+            <span>すべての階層を表示する</span>
+          </label>
+        </div>
+        <div id="tree-search-results" class="tree-search-results" role="listbox" tabindex="0" aria-label="検索結果"></div>
       </div>
     </section>
 
@@ -113,7 +121,7 @@
             <div><kbd>→</kbd> / <kbd>l</kbd></div><div>フォルダを展開</div>
             <div><kbd>←</kbd> / <kbd>h</kbd></div><div>展開中のフォルダを畳む / 既に畳まれたフォルダとファイルは親項目へ移動</div>
             <div><kbd>Enter</kbd></div><div>フォルダは展開、ファイルはブラウザで開く</div>
-            <div><kbd>/</kbd></div><div>フィルター欄にフォーカスを移動</div>
+            <div><kbd>Ctrl-F</kbd> / <kbd>/</kbd></div><div>ツリー検索欄を表示</div>
             <div><kbd>Home</kbd> / <kbd>gg</kbd></div><div>最も上の項目へ移動</div>
             <div><kbd>End</kbd> / <kbd>G</kbd></div><div>最も下の項目へ移動</div>
             <div><kbd>PageDown</kbd> / <kbd>PageUp</kbd></div><div>1ページ分下 / 上にスクロール</div>
@@ -137,7 +145,7 @@
             <div><kbd>/</kbd></div><div>行フィルター欄にフォーカスを移動</div>
             <div><kbd>y</kbd> / <kbd>Ctrl-C</kbd></div><div>現在行の内容をコピー</div>
             <div><kbd>p</kbd></div><div>プレビューを閉じる</div>
-            <div><kbd>Esc</kbd></div><div>ツリービューにフォーカスを移動</div>
+            <div><kbd>Esc</kbd></div><div>フィルターを解除（設定時） / プレビューを閉じてツリービューへフォーカス（未設定時）</div>
             <div><kbd>?</kbd></div><div>キー操作のヘルプを表示</div>
             <div><kbd>F10</kbd> / <kbd>ga</kbd></div><div>アプリ設定を表示</div>
           </div>
@@ -150,10 +158,22 @@
           </div>
         </div>
         <div class="help-section">
-          <h3>フィルター欄</h3>
+          <h3>ツリー検索欄</h3>
           <div class="help-grid">
-            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div>ツリーの選択項目またはプレビューの現在行を上下に移動（フォーカスはフィルター欄のまま）</div>
-            <div><kbd>Esc</kbd> / <kbd>Enter</kbd></div><div>ツリーまたはプレビュー欄にフォーカスを戻す</div>
+            <div>キーワード入力</div><div>現在の階層から一致する項目をインクリメンタルに表示</div>
+            <div><kbd>Ctrl-A</kbd></div><div>「すべての階層を表示する」の切替</div>
+            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div>検索結果の選択項目を上下に移動（フォーカスは結果欄へ移動）</div>
+            <div>先頭の <kbd>..</kbd></div><div>1階層上のフォルダへ移動（現在の階層のみ表示時）</div>
+            <div><kbd>Enter</kbd></div><div>選択項目をツリービューで選択（フォルダは結果一覧を更新、ファイルは検索欄を閉じる）</div>
+            <div><kbd>Esc</kbd></div><div>キーワードをクリア（未入力時は検索欄を閉じてツリービューへフォーカス）</div>
+          </div>
+        </div>
+        <div class="help-section">
+          <h3>プレビューのフィルター欄</h3>
+          <div class="help-grid">
+            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div>プレビューの現在行を上下に移動（フォーカスはフィルター欄のまま）</div>
+            <div>プレビューフィルター欄 <kbd>Enter</kbd></div><div>プレビュー欄にフォーカスを戻す</div>
+            <div>プレビューフィルター欄 <kbd>Esc</kbd></div><div>フィルターを解除してプレビュー欄へフォーカス（設定時） / プレビューを閉じてツリービューへフォーカス（未設定時）</div>
           </div>
         </div>
       </div>

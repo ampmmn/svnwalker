@@ -116,10 +116,10 @@ test('一覧取得完了時に別要素へフォーカスしている場合は�
   await harness.start();
   await harness.waitForPending('listDirectory');
 
-  const filter = harness.getElement('tree-filter');
-  filter.focus();
+  const input = harness.getElement('tree-search-input');
+  input.focus();
   await harness.respondTo('listDirectory', { result: ROOT_NODES });
-  assert.equal(harness.document.activeElement, filter);
+  assert.equal(harness.document.activeElement, input);
 });
 
 test('起点URL未設定時は設定モーダルを開き起点URL欄へフォーカスする', async () => {
@@ -179,6 +179,8 @@ test('プレビューへフォーカス移動するとフォーカス側のク�
   assert.equal(body.classList.contains('focus-tree'), false);
 
   dispatchKey(harness, 'Escape');
+  assert.equal(harness.getElement('preview-pane').classList.contains('hidden'), true);
+  assert.equal(harness.getElement('splitter').classList.contains('hidden'), true);
   assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
   assert.equal(body.classList.contains('focus-tree'), true);
   assert.equal(body.classList.contains('focus-preview'), false);
@@ -191,10 +193,10 @@ test('フィルター欄のフォーカスは所属ペインのフォーカス�
   dispatchKey(harness, 'p');
 
   const body = harness.document.body;
-  const treeFilter = harness.getElement('tree-filter');
+  const treeSearchInput = harness.getElement('tree-search-input');
   const previewFilter = harness.getElement('preview-filter');
 
-  treeFilter.focus();
+  treeSearchInput.focus();
   assert.equal(body.classList.contains('focus-tree'), true);
   assert.equal(body.classList.contains('focus-preview'), false);
 
@@ -202,45 +204,9 @@ test('フィルター欄のフォーカスは所属ペインのフォーカス�
   assert.equal(body.classList.contains('focus-tree'), false);
   assert.equal(body.classList.contains('focus-preview'), true);
 
-  treeFilter.focus();
+  treeSearchInput.focus();
   assert.equal(body.classList.contains('focus-tree'), true);
   assert.equal(body.classList.contains('focus-preview'), false);
-});
-
-test('ツリーフィルターで上下キーを押すとフォーカスを維持したまま選択項目が移動する', async () => {
-  const harness = createAppHarness();
-  await harness.start();
-  await harness.respondTo('listDirectory', { result: ROOT_NODES });
-
-  const filter = harness.getElement('tree-filter');
-  filter.focus();
-  assert.equal(selectedTreeUrl(harness), ROOT_NODES[0].url);
-
-  const downEvent = dispatchKey(harness, 'ArrowDown');
-  assert.equal(downEvent.defaultPrevented, true);
-  assert.equal(harness.document.activeElement, filter);
-  assert.equal(selectedTreeUrl(harness), ROOT_NODES[1].url);
-  assert.equal(harness.document.body.classList.contains('focus-tree'), true);
-
-  const upEvent = dispatchKey(harness, 'ArrowUp');
-  assert.equal(upEvent.defaultPrevented, true);
-  assert.equal(harness.document.activeElement, filter);
-  assert.equal(selectedTreeUrl(harness), ROOT_NODES[0].url);
-});
-
-test('ツリーフィルターでEscとEnterを押すとツリーへフォーカスを戻す', async () => {
-  const harness = createAppHarness();
-  await harness.start();
-  await harness.respondTo('listDirectory', { result: ROOT_NODES });
-
-  const filter = harness.getElement('tree-filter');
-  filter.focus();
-  dispatchKey(harness, 'Escape');
-  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
-
-  filter.focus();
-  dispatchKey(harness, 'Enter');
-  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
 });
 
 test('プレビューフィルターで上下キーを押すとフォーカスを維持したまま現在行が移動する', async () => {
@@ -264,19 +230,21 @@ test('プレビューフィルターで上下キーを押すとフォーカス�
   assert.equal(currentPreviewIndex(harness), 0);
 });
 
-test('プレビューフィルターでEscとEnterを押すとプレビュー欄へフォーカスを戻す', async () => {
+test('プレビューフィルターでEnterを押すとプレビュー欄へフォーカスを戻し、Escでフィルター未設定時はプレビューを閉じる', async () => {
   const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
   await harness.start();
   await openPreviewWithLines(harness);
 
   const filter = harness.getElement('preview-filter');
   filter.focus();
-  dispatchKey(harness, 'Escape');
+  dispatchKey(harness, 'Enter');
   assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
 
   filter.focus();
-  dispatchKey(harness, 'Enter');
-  assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
+  dispatchKey(harness, 'Escape');
+  assert.equal(harness.getElement('preview-pane').classList.contains('hidden'), true);
+  assert.equal(harness.getElement('splitter').classList.contains('hidden'), true);
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
 });
 
 test('モーダル表示中は両ペインとも非フォーカス表示になる', async () => {

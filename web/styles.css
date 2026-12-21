@@ -364,7 +364,8 @@ body.focus-tree .tree-row.selected .twisty {
 }
 
 .name-text mark,
-.line-text mark {
+.line-text mark,
+.tree-search-name mark {
   padding: 0;
   border-radius: 2px;
   background: var(--mark-bg);
@@ -384,6 +385,105 @@ body.focus-tree .tree-row.selected .twisty {
 
 .tree-row.status-row.error {
   color: var(--danger);
+}
+
+/* ---------- ツリー検索 ---------- */
+
+.tree-search-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 220px;
+  min-height: 0;
+  background: var(--panel-alt);
+  border-top: 1px solid var(--border);
+}
+
+.tree-search-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.tree-search-head .filter-box {
+  flex: 1 1 auto;
+}
+
+.tree-search-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.tree-search-all-check {
+  margin: 0;
+}
+
+.tree-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  outline: none;
+  background: var(--panel);
+}
+
+.tree-search-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: var(--row-h);
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.tree-search-row:hover {
+  background: var(--hover);
+}
+
+.tree-search-row.selected,
+.tree-search-row.selected:hover {
+  background: var(--sel-bg-weak);
+  color: var(--text);
+}
+
+body.focus-tree .tree-search-row.selected,
+body.focus-tree .tree-search-row.selected:hover {
+  background: var(--sel-bg);
+  color: var(--sel-text);
+}
+
+.tree-search-row .node-icon {
+  margin-right: 0;
+}
+
+.tree-search-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tree-search-status,
+.tree-search-empty {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tree-search-status {
+  color: var(--faint);
+  font-style: italic;
 }
 
 /* ---------- プレビュー ---------- */

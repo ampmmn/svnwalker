@@ -22,8 +22,10 @@
   const el = {
     layout: document.getElementById('layout'),
     treePane: document.getElementById('tree-pane'),
-    treeFilter: document.getElementById('tree-filter'),
-    treeFilterClear: document.getElementById('tree-filter-clear'),
+    treeSearchPane: document.getElementById('tree-search-pane'),
+    treeSearchInput: document.getElementById('tree-search-input'),
+    treeSearchAll: document.getElementById('tree-search-all'),
+    treeSearchResults: document.getElementById('tree-search-results'),
     settingsBtn: document.getElementById('settings-btn'),
     treeViewport: document.getElementById('tree-viewport'),
     treeContent: document.getElementById('tree-content'),
@@ -72,8 +74,14 @@
     expanded: new Set(),
     selectedUrl: null,
     rows: [],
-    filter: '',
-    filterPrevSelected: null,
+    treeSearch: {
+      open: false,
+      query: '',
+      allLevels: false,
+      currentDirUrl: '',
+      results: [],
+      selectedIndex: 0,
+    },
     pendingG: null,
     pendingCtrlW: null,
     preview: {
@@ -384,11 +392,8 @@
     state.nodes.clear();
     state.expanded.clear();
     state.selectedUrl = null;
-    state.filterPrevSelected = null;
     state.rows = [];
-    state.filter = '';
-    el.treeFilter.value = '';
-    el.treeFilterClear.classList.add('hidden');
+    closeTreeSearch(false);
     hideContextMenu();
 
     cancelPreviewRequest();
@@ -446,6 +451,7 @@
 
           state.selectedUrl = null;
           renderTree();
+          refreshTreeSearchAfterLoad(url);
           if (!state.selectedUrl) {
             state.selectedUrl = firstNodeUrl();
             scrollSelectedIntoView();
@@ -474,6 +480,7 @@
           node.loaded = true;
           node.error = null;
           renderTree();
+          refreshTreeSearchAfterLoad(url);
         }
       })
       .catch((error) => {
@@ -488,6 +495,7 @@
           }
           state.root.error = error.message || '読み込みに失敗しました';
           renderTree();
+          refreshTreeSearchAfterLoad(url);
           focusTreeIfUnfocused();
         } else {
           const node = state.nodes.get(url);
@@ -497,10 +505,12 @@
           node.loading = false;
           if (error.code === 'cancelled') {
             renderTree();
+            refreshTreeSearchAfterLoad(url);
             return;
           }
           node.error = error.message || '読み込みに失敗しました';
           renderTree();
+          refreshTreeSearchAfterLoad(url);
         }
       });
   }
@@ -549,55 +559,7 @@
 
   function computeTreeRows() {
     const rows = [];
-    const filter = state.filter.trim().toLowerCase();
     const rootChildren = state.root.children || [];
-
-    if (filter) {
-      const included = new Set();
-      const visit = (url) => {
-        const node = state.nodes.get(url);
-        if (!node) {
-          return false;
-        }
-        const selfMatch = node.name.toLowerCase().includes(filter);
-        let childMatch = false;
-        if (node.isDir && node.children) {
-          for (const childUrl of node.children) {
-            if (visit(childUrl)) {
-              childMatch = true;
-            }
-          }
-        }
-        const include = selfMatch || childMatch;
-        if (include) {
-          included.add(url);
-        }
-        return include;
-      };
-      for (const childUrl of rootChildren) {
-        visit(childUrl);
-      }
-
-      const build = (url, depth) => {
-        if (!included.has(url)) {
-          return;
-        }
-        const node = state.nodes.get(url);
-        if (!node) {
-          return;
-        }
-        rows.push({ type: 'node', node, depth });
-        if (node.isDir && node.children) {
-          for (const childUrl of node.children) {
-            build(childUrl, depth + 1);
-          }
-        }
-      };
-      for (const childUrl of rootChildren) {
-        build(childUrl, 0);
-      }
-      return rows;
-    }
 
     const buildNormal = (url, depth) => {
       const node = state.nodes.get(url);
@@ -643,12 +605,7 @@
   function renderTree() {
     const previousSelected = state.selectedUrl;
     state.rows = computeTreeRows();
-    const filterActive = state.filter.trim().length > 0;
-    if (filterActive) {
-      if (!isNodeVisible(state.selectedUrl)) {
-        state.selectedUrl = firstNodeUrl();
-      }
-    } else if (state.selectedUrl && (!state.nodes.has(state.selectedUrl) || !isNodeVisible(state.selectedUrl))) {
+    if (state.selectedUrl && (!state.nodes.has(state.selectedUrl) || !isNodeVisible(state.selectedUrl))) {
       state.selectedUrl = null;
     }
 
@@ -676,11 +633,6 @@
     }
     if (!state.root.loaded) {
       hideTreeEmpty();
-      return;
-    }
-    const filterActive = state.filter.trim().length > 0;
-    if (filterActive && !state.rows.some((row) => row.type === 'node')) {
-      showTreeEmpty('一致する項目がありません', `キーワード: ${state.filter.trim()}`);
       return;
     }
     if (state.rows.length === 0) {
@@ -777,7 +729,7 @@
 
     const nameText = document.createElement('span');
     nameText.className = 'name-text';
-    appendHighlighted(nameText, node.name, state.filter.trim());
+    nameText.textContent = node.name;
     nameCell.appendChild(nameText);
     div.appendChild(nameCell);
 
@@ -918,30 +870,337 @@
     }
   }
 
-  function applyTreeFilter(rawValue) {
-    const previousActive = state.filter.trim().length > 0;
-    const nextActive = rawValue.trim().length > 0;
-    state.filter = rawValue;
-    el.treeFilterClear.classList.toggle('hidden', rawValue.length === 0);
+  // ---------- ツリー検索 ----------
+  function isTreeSearchFocusTarget(target) {
+    return target === el.treeSearchInput || target === el.treeSearchResults || target === el.treeSearchAll;
+  }
 
-    if (!previousActive && nextActive) {
-      state.filterPrevSelected = state.selectedUrl;
-    } else if (previousActive && !nextActive) {
-      const restore = state.filterPrevSelected;
-      state.filterPrevSelected = null;
-      if (restore && state.nodes.has(restore)) {
-        state.selectedUrl = restore;
+  function treeSearchDirInfo(url) {
+    if (url === state.rootUrl) {
+      return {
+        children: state.root.children || [],
+        loading: state.root.loading && !state.root.loaded,
+        error: state.root.error && !state.root.loaded ? state.root.error : null,
+      };
+    }
+    const node = state.nodes.get(url);
+    if (!node || !node.isDir) {
+      return { children: [], loading: false, error: null };
+    }
+    return {
+      children: node.children || [],
+      loading: node.loading && !node.loaded,
+      error: node.error && !node.loaded ? node.error : null,
+    };
+  }
+
+  function treeSearchParentDirUrl() {
+    const currentDirUrl = state.treeSearch.currentDirUrl;
+    if (!currentDirUrl || currentDirUrl === state.rootUrl) {
+      return null;
+    }
+    const node = state.nodes.get(currentDirUrl);
+    return node ? node.parentUrl : null;
+  }
+
+  function treeSearchRelativePath(url) {
+    const rootUrl = state.rootUrl || '';
+    if (rootUrl && url.startsWith(rootUrl)) {
+      return url.slice(rootUrl.length) || url;
+    }
+    return url;
+  }
+
+  function computeTreeSearchResults() {
+    const ts = state.treeSearch;
+    const keyword = ts.query.trim().toLowerCase();
+    const results = [];
+    if (!ts.allLevels) {
+      results.push({ type: 'parent' });
+      const info = treeSearchDirInfo(ts.currentDirUrl);
+      for (const childUrl of info.children) {
+        const node = state.nodes.get(childUrl);
+        if (!node) {
+          continue;
+        }
+        if (keyword && !node.name.toLowerCase().includes(keyword)) {
+          continue;
+        }
+        results.push({ type: 'node', node, displayText: node.name });
+      }
+      return results;
+    }
+    const nodes = [];
+    for (const node of state.nodes.values()) {
+      if (keyword && !node.name.toLowerCase().includes(keyword)) {
+        continue;
+      }
+      nodes.push(node);
+    }
+    nodes.sort((a, b) =>
+      treeSearchRelativePath(a.url).localeCompare(treeSearchRelativePath(b.url), undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      })
+    );
+    for (const node of nodes) {
+      results.push({ type: 'node', node, displayText: treeSearchRelativePath(node.url) });
+    }
+    return results;
+  }
+
+  function rebuildTreeSearchResults(resetSelection) {
+    const ts = state.treeSearch;
+    ts.results = computeTreeSearchResults();
+    if (resetSelection !== false) {
+      ts.selectedIndex = ts.results.length > 0 ? 0 : -1;
+    } else if (ts.selectedIndex >= ts.results.length || ts.selectedIndex < 0) {
+      ts.selectedIndex = ts.results.length > 0 ? 0 : -1;
+    }
+    renderTreeSearchResults();
+    scrollTreeSearchSelectionIntoView();
+  }
+
+  function renderTreeSearchResults() {
+    const ts = state.treeSearch;
+    const keyword = ts.query.trim();
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < ts.results.length; i += 1) {
+      const item = ts.results[i];
+      const row = document.createElement('div');
+      row.className = 'tree-search-row';
+      row.setAttribute('role', 'option');
+      row.dataset.index = String(i);
+      if (i === ts.selectedIndex) {
+        row.classList.add('selected');
+      }
+      row.setAttribute('aria-selected', String(i === ts.selectedIndex));
+      if (item.type === 'parent') {
+        row.classList.add('parent-row');
+        row.dataset.action = 'parent';
+        const parentName = document.createElement('span');
+        parentName.className = 'tree-search-name';
+        parentName.textContent = '..';
+        row.appendChild(parentName);
+      } else {
+        row.dataset.url = item.node.url;
+        const icon = document.createElement('span');
+        icon.className = 'node-icon';
+        icon.innerHTML = item.node.isDir ? FOLDER_ICON : FILE_ICON;
+        row.appendChild(icon);
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'tree-search-name';
+        appendHighlighted(nameSpan, item.displayText, keyword);
+        row.appendChild(nameSpan);
+      }
+      fragment.appendChild(row);
+    }
+    if (!ts.allLevels) {
+      const info = treeSearchDirInfo(ts.currentDirUrl);
+      if (info.loading) {
+        const status = document.createElement('div');
+        status.className = 'tree-search-status';
+        status.textContent = '読み込み中…';
+        fragment.appendChild(status);
+      } else if (info.error) {
+        const status = document.createElement('div');
+        status.className = 'tree-search-status';
+        status.textContent = '読み込みに失敗しました';
+        fragment.appendChild(status);
       }
     }
-
-    renderTree();
-    if (!nextActive && state.selectedUrl && !isNodeVisible(state.selectedUrl)) {
-      state.selectedUrl = firstNodeUrl();
-      renderTreeWindow();
+    const hasNodeItem = ts.results.some((item) => item.type === 'node');
+    if (!hasNodeItem && (keyword.length > 0 || ts.allLevels)) {
+      const empty = document.createElement('div');
+      empty.className = 'tree-search-empty';
+      empty.textContent = '一致する項目がありません';
+      fragment.appendChild(empty);
     }
-    scrollSelectedIntoView();
-    renderTreeWindow();
-    updatePreviewForSelection();
+    el.treeSearchResults.replaceChildren(fragment);
+  }
+
+  function scrollTreeSearchSelectionIntoView() {
+    const ts = state.treeSearch;
+    if (ts.selectedIndex < 0) {
+      return;
+    }
+    const viewport = el.treeSearchResults;
+    const top = ts.selectedIndex * ROW_H;
+    const viewHeight = viewport.clientHeight || 0;
+    if (top < viewport.scrollTop) {
+      viewport.scrollTop = top;
+    } else if (top + ROW_H > viewport.scrollTop + viewHeight) {
+      viewport.scrollTop = top + ROW_H - viewHeight;
+    }
+  }
+
+  function openTreeSearch() {
+    const ts = state.treeSearch;
+    if (ts.open) {
+      el.treeSearchInput.focus();
+      el.treeSearchInput.select();
+      return;
+    }
+    const selectedNode = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    ts.open = true;
+    ts.query = '';
+    ts.allLevels = false;
+    ts.currentDirUrl = selectedNode && selectedNode.parentUrl ? selectedNode.parentUrl : state.rootUrl;
+    ts.selectedIndex = 0;
+    el.treeSearchInput.value = '';
+    el.treeSearchAll.checked = false;
+    el.treeSearchPane.classList.remove('hidden');
+    rebuildTreeSearchResults(true);
+    el.treeSearchInput.focus();
+    updateFocusedPane(document.activeElement);
+  }
+
+  function closeTreeSearch(focusTreeAfter) {
+    const ts = state.treeSearch;
+    if (!ts.open) {
+      return;
+    }
+    ts.open = false;
+    ts.query = '';
+    ts.allLevels = false;
+    ts.currentDirUrl = '';
+    ts.results = [];
+    ts.selectedIndex = -1;
+    el.treeSearchInput.value = '';
+    el.treeSearchAll.checked = false;
+    el.treeSearchResults.replaceChildren();
+    el.treeSearchPane.classList.add('hidden');
+    if (focusTreeAfter) {
+      focusTree();
+    }
+    updateFocusedPane(document.activeElement);
+  }
+
+  function applyTreeSearchQuery(value) {
+    const ts = state.treeSearch;
+    ts.query = String(value || '');
+    el.treeSearchInput.value = ts.query;
+    rebuildTreeSearchResults(true);
+  }
+
+  function setTreeSearchAllLevels(value) {
+    const ts = state.treeSearch;
+    ts.allLevels = Boolean(value);
+    el.treeSearchAll.checked = ts.allLevels;
+    rebuildTreeSearchResults(true);
+  }
+
+  function moveTreeSearchSelection(delta) {
+    const ts = state.treeSearch;
+    if (ts.results.length === 0) {
+      return;
+    }
+    const next = Math.max(0, Math.min(ts.results.length - 1, ts.selectedIndex + delta));
+    if (next !== ts.selectedIndex) {
+      ts.selectedIndex = next;
+      renderTreeSearchResults();
+      scrollTreeSearchSelectionIntoView();
+    }
+    if (document.activeElement !== el.treeSearchResults) {
+      el.treeSearchResults.focus();
+    }
+  }
+
+  function selectTreeSearchIndex(index) {
+    const ts = state.treeSearch;
+    if (!Number.isInteger(index) || index < 0 || index >= ts.results.length) {
+      return;
+    }
+    ts.selectedIndex = index;
+    renderTreeSearchResults();
+    scrollTreeSearchSelectionIntoView();
+    el.treeSearchResults.focus();
+  }
+
+  function revealTreeNode(url) {
+    const ancestors = [];
+    let node = state.nodes.get(url);
+    while (node && node.parentUrl && node.parentUrl !== state.rootUrl) {
+      ancestors.unshift(node.parentUrl);
+      node = state.nodes.get(node.parentUrl);
+    }
+    for (const ancestorUrl of ancestors) {
+      const ancestor = state.nodes.get(ancestorUrl);
+      if (ancestor && ancestor.isDir) {
+        expandNode(ancestorUrl);
+      }
+    }
+    renderTree();
+    setSelection(url);
+  }
+
+  function openTreeSearchDir(dirUrl, selectTreeFolder) {
+    const ts = state.treeSearch;
+    if (!dirUrl) {
+      return;
+    }
+    ts.currentDirUrl = dirUrl;
+    if (selectTreeFolder) {
+      if (state.nodes.has(dirUrl)) {
+        revealTreeNode(dirUrl);
+      } else {
+        renderTree();
+      }
+    }
+    const dirNode = state.nodes.get(dirUrl);
+    if (dirNode && dirNode.isDir && !dirNode.loaded && !dirNode.loading) {
+      expandNode(dirUrl);
+    }
+    rebuildTreeSearchResults(true);
+    el.treeSearchInput.focus();
+  }
+
+  function activateTreeSearchSelection() {
+    const ts = state.treeSearch;
+    const item = ts.results[ts.selectedIndex];
+    if (!item) {
+      return;
+    }
+    if (item.type === 'parent') {
+      const parentUrl = treeSearchParentDirUrl();
+      if (!parentUrl) {
+        return;
+      }
+      ts.query = '';
+      el.treeSearchInput.value = '';
+      openTreeSearchDir(parentUrl, true);
+      return;
+    }
+    const node = item.node;
+    ts.query = '';
+    el.treeSearchInput.value = '';
+    if (node.isDir) {
+      openTreeSearchDir(node.url, true);
+      return;
+    }
+    revealTreeNode(node.url);
+    closeTreeSearch(true);
+  }
+
+  function refreshTreeSearchAfterLoad(url) {
+    const ts = state.treeSearch;
+    if (!ts.open) {
+      return;
+    }
+    if (ts.allLevels || ts.currentDirUrl === url) {
+      rebuildTreeSearchResults(false);
+    }
+  }
+
+  function isTreeSearchTypeableKey(event) {
+    return (
+      typeof event.key === 'string' &&
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.isComposing
+    );
   }
 
   function pageSizeTree() {
@@ -1112,6 +1371,16 @@
     }
     preview.filtered = indices;
     preview.cursor = 0;
+  }
+
+  function clearPreviewFilter() {
+    state.preview.filter = '';
+    el.previewFilter.value = '';
+    el.previewFilterClear.classList.add('hidden');
+    applyPreviewFilter();
+    el.previewViewport.scrollTop = 0;
+    el.previewViewport.scrollLeft = 0;
+    renderPreview();
   }
 
   function updatePreviewChrome() {
@@ -1433,7 +1702,7 @@
 
   // ---------- フォーカス・モーダル ----------
   function paneOfElement(target) {
-    if (target === el.treeViewport || target === el.treeFilter) {
+    if (target === el.treeViewport || isTreeSearchFocusTarget(target)) {
       return 'tree';
     }
     if (state.preview.open && (target === el.previewViewport || target === el.previewFilter)) {
@@ -1544,21 +1813,50 @@
     }
 
     const target = event.target;
-    if (target === el.treeFilter) {
+    const ctrlGlobal = event.ctrlKey && !event.altKey && !event.metaKey;
+    if (ctrlGlobal && !event.shiftKey && key.toLowerCase() === 'f') {
+      event.preventDefault();
+      openTreeSearch();
+      return;
+    }
+
+    if (isTreeSearchFocusTarget(target)) {
+      if (ctrlGlobal && !event.shiftKey && key.toLowerCase() === 'a') {
+        event.preventDefault();
+        setTreeSearchAllLevels(!state.treeSearch.allLevels);
+        return;
+      }
+      if (target === el.treeSearchAll) {
+        return;
+      }
       if (!event.isComposing && key === 'ArrowDown') {
         event.preventDefault();
-        moveTreeBy(1);
+        moveTreeSearchSelection(1);
         return;
       }
       if (!event.isComposing && key === 'ArrowUp') {
         event.preventDefault();
-        moveTreeBy(-1);
+        moveTreeSearchSelection(-1);
         return;
       }
-      if (key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+      if (key === 'Escape') {
         event.preventDefault();
-        el.treeFilter.blur();
-        focusTree();
+        if (state.treeSearch.query.length > 0) {
+          applyTreeSearchQuery('');
+        } else {
+          closeTreeSearch(true);
+        }
+        return;
+      }
+      if (key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        activateTreeSearchSelection();
+        return;
+      }
+      if (target === el.treeSearchResults && isTreeSearchTypeableKey(event)) {
+        event.preventDefault();
+        el.treeSearchInput.focus();
+        applyTreeSearchQuery(el.treeSearchInput.value + key);
       }
       return;
     }
@@ -1573,7 +1871,18 @@
         movePreviewBy(-1);
         return;
       }
-      if (key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+      if (key === 'Escape') {
+        event.preventDefault();
+        if (state.preview.filter.length > 0) {
+          clearPreviewFilter();
+          el.previewFilter.blur();
+          focusPreview();
+        } else {
+          closePreview(true);
+        }
+        return;
+      }
+      if (key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         el.previewFilter.blur();
         focusPreview();
@@ -1706,7 +2015,11 @@
           break;
         case 'Escape':
           event.preventDefault();
-          focusTree();
+          if (state.preview.filter.length > 0) {
+            clearPreviewFilter();
+          } else {
+            closePreview(true);
+          }
           break;
         case 'y':
           event.preventDefault();
@@ -1745,8 +2058,7 @@
         break;
       case '/':
         event.preventDefault();
-        el.treeFilter.focus();
-        el.treeFilter.select();
+        openTreeSearch();
         break;
       case 'Home':
         event.preventDefault();
@@ -1840,13 +2152,28 @@
       }
     });
 
-    el.treeFilter.addEventListener('input', () => {
-      applyTreeFilter(el.treeFilter.value);
+    el.treeSearchInput.addEventListener('input', () => {
+      applyTreeSearchQuery(el.treeSearchInput.value);
     });
-    el.treeFilterClear.addEventListener('click', () => {
-      el.treeFilter.value = '';
-      applyTreeFilter('');
-      el.treeFilter.focus();
+    el.treeSearchAll.addEventListener('change', () => {
+      setTreeSearchAllLevels(el.treeSearchAll.checked);
+    });
+    el.treeSearchResults.addEventListener('click', (event) => {
+      const row = event.target.closest('.tree-search-row');
+      if (!row || row.dataset.index === undefined) {
+        el.treeSearchResults.focus();
+        return;
+      }
+      selectTreeSearchIndex(Number(row.dataset.index));
+    });
+    el.treeSearchResults.addEventListener('dblclick', (event) => {
+      const row = event.target.closest('.tree-search-row');
+      if (!row || row.dataset.index === undefined) {
+        return;
+      }
+      event.preventDefault();
+      selectTreeSearchIndex(Number(row.dataset.index));
+      activateTreeSearchSelection();
     });
     el.settingsBtn.addEventListener('click', () => openSettingsModal());
 
@@ -1883,13 +2210,7 @@
       renderPreview();
     });
     el.previewFilterClear.addEventListener('click', () => {
-      el.previewFilter.value = '';
-      state.preview.filter = '';
-      el.previewFilterClear.classList.add('hidden');
-      applyPreviewFilter();
-      el.previewViewport.scrollTop = 0;
-      el.previewViewport.scrollLeft = 0;
-      renderPreview();
+      clearPreviewFilter();
       el.previewFilter.focus();
     });
 
@@ -1973,7 +2294,7 @@
       const target = event.target;
       updateFocusedPane(target);
       if (
-        target === el.treeFilter ||
+        isTreeSearchFocusTarget(target) ||
         target === el.previewFilter ||
         target === el.treeViewport ||
         target === el.previewViewport
@@ -1984,7 +2305,7 @@
     document.addEventListener('focusout', (event) => {
       const target = event.target;
       updateFocusedPane(event.relatedTarget || null);
-      if (target === el.treeFilter || target === el.previewFilter) {
+      if (isTreeSearchFocusTarget(target) || target === el.previewFilter) {
         requestImeOff();
       }
     });
