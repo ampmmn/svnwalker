@@ -13,6 +13,11 @@
   --hover: #eef2f6;
   --sel-bg: #0969da;
   --sel-text: #ffffff;
+  --sel-bg-weak: #dbe9f8;
+  --caret-bg-weak: #f2f7fc;
+  --caret-gutter-weak: #e6eef7;
+  --caret-bg-strong: #b9dcff;
+  --caret-gutter-strong: #8ec7f8;
   --mark-bg: #ffe066;
   --mark-text: #1f2328;
   --danger: #cf222e;
@@ -270,6 +275,12 @@ body.resizing {
 
 .tree-row.selected,
 .tree-row.selected:hover {
+  background: var(--sel-bg-weak);
+  color: var(--text);
+}
+
+body.focus-tree .tree-row.selected,
+body.focus-tree .tree-row.selected:hover {
   background: var(--sel-bg);
   color: var(--sel-text);
 }
@@ -296,6 +307,12 @@ body.resizing {
 .tree-row.selected .cell.rev,
 .tree-row.selected .cell.date,
 .tree-row.selected .cell.author {
+  color: var(--muted);
+}
+
+body.focus-tree .tree-row.selected .cell.rev,
+body.focus-tree .tree-row.selected .cell.date,
+body.focus-tree .tree-row.selected .cell.author {
   color: rgba(255, 255, 255, 0.9);
 }
 
@@ -317,6 +334,10 @@ body.resizing {
 }
 
 .tree-row.selected .twisty {
+  color: var(--muted);
+}
+
+body.focus-tree .tree-row.selected .twisty {
   color: #fff;
 }
 
@@ -428,11 +449,20 @@ body.resizing {
 }
 
 .preview-line.current {
-  background: var(--accent-soft);
+  background: var(--caret-bg-weak);
 }
 
 .preview-line.current .gutter {
-  background: #c5e6ff;
+  background: var(--caret-gutter-weak);
+  color: var(--faint);
+}
+
+body.focus-preview .preview-line.current {
+  background: var(--caret-bg-strong);
+}
+
+body.focus-preview .preview-line.current .gutter {
+  background: var(--caret-gutter-strong);
   color: var(--accent-strong);
   font-weight: 600;
 }

@@ -1384,6 +1384,7 @@
     if (focusTreeAfter) {
       focusTree();
     }
+    updateFocusedPane(document.activeElement);
   }
 
   function togglePreview() {
@@ -1395,6 +1396,22 @@
   }
 
   // ---------- フォーカス・モーダル ----------
+  function paneOfElement(target) {
+    if (target === el.treeViewport || target === el.treeFilter) {
+      return 'tree';
+    }
+    if (state.preview.open && (target === el.previewViewport || target === el.previewFilter)) {
+      return 'preview';
+    }
+    return null;
+  }
+
+  function updateFocusedPane(target) {
+    const pane = paneOfElement(target);
+    document.body.classList.toggle('focus-tree', pane === 'tree');
+    document.body.classList.toggle('focus-preview', pane === 'preview');
+  }
+
   function focusTree() {
     el.treeViewport.focus({ preventScroll: true });
   }
@@ -1891,6 +1908,7 @@
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', (event) => {
       const target = event.target;
+      updateFocusedPane(target);
       if (
         target === el.treeFilter ||
         target === el.previewFilter ||
@@ -1902,6 +1920,7 @@
     });
     document.addEventListener('focusout', (event) => {
       const target = event.target;
+      updateFocusedPane(event.relatedTarget || null);
       if (target === el.treeFilter || target === el.previewFilter) {
         requestImeOff();
       }

@@ -1,8 +1,12 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createAppHarness, dispatchElementEvent } = require('./app-harness.js');
+
+const STYLES_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'styles.css'), 'utf8');
 
 const START_URL = 'https://example.com/repo/';
 const ROOT_NODES = [
@@ -23,6 +27,26 @@ const ROOT_NODES = [
     date: '2026-12-20T11:00:00Z',
   },
 ];
+
+function dispatchKey(harness, key, options) {
+  const event = Object.assign(
+    {
+      type: 'keydown',
+      key,
+      target: harness.document.activeElement,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      shiftKey: false,
+      isComposing: false,
+      preventDefault() {},
+      stopPropagation() {},
+    },
+    options || {}
+  );
+  harness.document.dispatchEvent(event);
+  return event;
+}
 
 test('起点URLがある場合、一覧取得完了前からツリーにフォーカスされる', async () => {
   const harness = createAppHarness();
@@ -89,4 +113,90 @@ test('起動時に開いた設定モーダルを閉じるとツリーへフォ�
   dispatchElementEvent(harness.getElement('settings-close'), 'click');
   assert.equal(harness.getElement('settings-modal').classList.contains('hidden'), true);
   assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+});
+
+test('ツリーにフォーカスがある間は body に focus-tree が付く', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  assert.equal(harness.document.body.classList.contains('focus-tree'), true);
+  assert.equal(harness.document.body.classList.contains('focus-preview'), false);
+
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+  assert.equal(harness.document.body.classList.contains('focus-tree'), true);
+  assert.equal(harness.document.body.classList.contains('focus-preview'), false);
+});
+
+test('プレビューへフォーカス移動するとフォーカス側のクラスが切り替わる', async () => {
+  const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  // 先頭のフォルダからファイルへ移動してプレビューを開く
+  dispatchKey(harness, 'ArrowDown');
+  dispatchKey(harness, 'p');
+  await harness.waitForPending('readFile');
+  await harness.respondTo('readFile', {
+    result: { content: 'line1\nline2\n', encoding: 'utf-8', truncated: false, size: 12 },
+  });
+
+  const body = harness.document.body;
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+
+  dispatchKey(harness, 'w', { ctrlKey: true });
+  dispatchKey(harness, 'l');
+  assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
+  assert.equal(body.classList.contains('focus-preview'), true);
+  assert.equal(body.classList.contains('focus-tree'), false);
+
+  dispatchKey(harness, 'Escape');
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+});
+
+test('フィルター欄のフォーカスは所属ペインのフォーカスとして扱う', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+  dispatchKey(harness, 'p');
+
+  const body = harness.document.body;
+  const treeFilter = harness.getElement('tree-filter');
+  const previewFilter = harness.getElement('preview-filter');
+
+  treeFilter.focus();
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+
+  previewFilter.focus();
+  assert.equal(body.classList.contains('focus-tree'), false);
+  assert.equal(body.classList.contains('focus-preview'), true);
+
+  treeFilter.focus();
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+});
+
+test('モーダル表示中は両ペインとも非フォーカス表示になる', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  const body = harness.document.body;
+  dispatchElementEvent(harness.getElement('settings-btn'), 'click');
+  assert.equal(harness.document.activeElement, harness.getElement('set-start-url'));
+  assert.equal(body.classList.contains('focus-tree'), false);
+  assert.equal(body.classList.contains('focus-preview'), false);
+
+  dispatchElementEvent(harness.getElement('settings-close'), 'click');
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+});
+
+test('フォーカス状態に応じたキャレットのCSS規則がある', () => {
+  assert.match(STYLES_SOURCE, /body\.focus-tree\s+\.tree-row\.selected/);
+  assert.match(STYLES_SOURCE, /body\.focus-preview\s+\.preview-line\.current/);
 });

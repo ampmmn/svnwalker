@@ -174,11 +174,38 @@ class FakeElement {
   }
 
   focus() {
-    this.ownerDocument.setActiveElement(this);
+    const doc = this.ownerDocument;
+    const previous = doc.activeElement;
+    if (previous === this) {
+      return;
+    }
+    if (previous && previous !== doc.body) {
+      this.dispatchFocusEvent('focusout', previous, this);
+    }
+    doc.setActiveElement(this);
+    this.dispatchFocusEvent('focusin', this, previous === doc.body ? null : previous);
   }
 
   blur() {
-    this.ownerDocument.blurElement(this);
+    const doc = this.ownerDocument;
+    if (doc.activeElement !== this) {
+      return;
+    }
+    this.dispatchFocusEvent('focusout', this, null);
+    doc.blurElement(this);
+  }
+
+  dispatchFocusEvent(type, target, relatedTarget) {
+    const event = {
+      type,
+      target,
+      currentTarget: target,
+      relatedTarget,
+      preventDefault() {},
+      stopPropagation() {},
+    };
+    target.dispatchEvent(event);
+    this.ownerDocument.dispatchEvent(event);
   }
 
   select() {}
