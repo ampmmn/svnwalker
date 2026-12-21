@@ -151,4 +151,17 @@ target_compile_options(svnwalker_tests PRIVATE
 target_link_libraries(svnwalker_tests PRIVATE svnwalker_core)
 add_test(NAME svnwalker_tests COMMAND svnwalker_tests)
 
+# Node.js が利用できる場合は、外部パッケージなしでフロントエンドテストも CTest に登録する
+find_program(NODE_EXECUTABLE NAMES node node.exe)
+if(NODE_EXECUTABLE)
+  file(GLOB SVNWALKER_FRONTEND_TESTS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/tests/frontend/*.test.js")
+  add_test(
+    NAME svnwalker_frontend_tests
+    COMMAND "${NODE_EXECUTABLE}" --test ${SVNWALKER_FRONTEND_TESTS}
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  )
+else()
+  message(STATUS "Node.js が見つからないためフロントエンドテストは CTest に登録しません")
+endif()
+
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT svnwalker)

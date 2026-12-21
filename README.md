@@ -43,3 +43,13 @@ cmake --build --preset debug
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+### フロントエンドのテスト
+
+Node.js 22 以上があれば、追加パッケージのダウンロードなしでローカル実行できます。
+
+```
+node --test tests/frontend/focus.test.js
+```
+
+Node.js がインストールされている環境では、上記の `ctest` からバックエンドテストと合わせて実行されます。Node.js がない環境ではバックエンドテストのみ実行されます。
+

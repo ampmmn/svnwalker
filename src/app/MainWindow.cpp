@@ -63,6 +63,10 @@ MainWindow::~MainWindow() {
   if (ipc_) {
     ipc_.reset();
   }
+  if (webview_ && navigationCompletedRegistered_) {
+    webview_->remove_NavigationCompleted(navigationCompletedToken_);
+    navigationCompletedRegistered_ = false;
+  }
   if (controller_) {
     controller_->Close();
     controller_.Reset();
@@ -330,6 +334,19 @@ void MainWindow::ConfigureWebView() {
           })
           .Get(),
       &resourceToken_);
+
+  // 起動直後にキー操作を受け付けるため、最初のページ読み込み完了時に WebView2 へフォーカスを移す
+  const HRESULT navigationCompletedResult = webview_->add_NavigationCompleted(
+      Callback<ICoreWebView2NavigationCompletedEventHandler>(
+          [this](ICoreWebView2* /*sender*/, ICoreWebView2NavigationCompletedEventArgs* /*args*/) -> HRESULT {
+            if (navigationFocusGate_.ShouldFocus() && controller_) {
+              controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            return S_OK;
+          })
+          .Get(),
+      &navigationCompletedToken_);
+  navigationCompletedRegistered_ = SUCCEEDED(navigationCompletedResult);
 
   webview_->add_WebMessageReceived(
       Callback<ICoreWebView2WebMessageReceivedEventHandler>(

@@ -451,9 +451,7 @@
             renderTreeWindow();
           }
           updatePreviewForSelection();
-          if (state.modal === null && (document.activeElement === document.body || document.activeElement === el.treeViewport)) {
-            focusTree();
-          }
+          focusTreeIfUnfocused();
         } else {
           const node = state.nodes.get(url);
           if (!node || state.nodes.get(url) !== node) {
@@ -489,6 +487,7 @@
           }
           state.root.error = error.message || '読み込みに失敗しました';
           renderTree();
+          focusTreeIfUnfocused();
         } else {
           const node = state.nodes.get(url);
           if (!node || state.nodes.get(url) !== node) {
@@ -1400,6 +1399,12 @@
     el.treeViewport.focus({ preventScroll: true });
   }
 
+  function focusTreeIfUnfocused() {
+    if (state.modal === null && (document.activeElement === document.body || document.activeElement === el.treeViewport)) {
+      focusTree();
+    }
+  }
+
   function focusPreview() {
     if (state.preview.open) {
       el.previewViewport.focus({ preventScroll: true });
@@ -1448,7 +1453,14 @@
     el.modalOverlay.classList.add('hidden');
     el.settingsModal.classList.add('hidden');
     el.helpModal.classList.add('hidden');
-    if (target && target !== el.settingsBtn && target !== el.helpClose && document.contains(target) && typeof target.focus === 'function') {
+    if (
+      target &&
+      target !== document.body &&
+      target !== el.settingsBtn &&
+      target !== el.helpClose &&
+      document.contains(target) &&
+      typeof target.focus === 'function'
+    ) {
       target.focus({ preventScroll: true });
     } else if (state.preview.open && target === el.previewViewport) {
       focusPreview();
@@ -1912,6 +1924,7 @@
         openSettingsModal();
       } else {
         resetTreeAndLoad();
+        focusTree();
       }
     } catch (error) {
       showTreeEmpty('設定の読み込みに失敗しました', error.message || String(error));

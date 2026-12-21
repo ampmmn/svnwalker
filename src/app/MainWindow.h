@@ -13,6 +13,7 @@
 #include <string>
 
 #include "app/IpcBridge.h"
+#include "app/NavigationFocusGate.h"
 #include "config/SettingsStore.h"
 
 namespace svnwalker::app {
@@ -53,6 +54,9 @@ class MainWindow {
   Microsoft::WRL::ComPtr<ICoreWebView2> webview_;
   EventRegistrationToken resourceToken_{};
   EventRegistrationToken webMessageToken_{};
+  EventRegistrationToken navigationCompletedToken_{};
+  bool navigationCompletedRegistered_ = false;
+  NavigationFocusGate navigationFocusGate_;
 
   std::unique_ptr<config::SettingsStore> settings_;
   std::unique_ptr<IpcBridge> ipc_;

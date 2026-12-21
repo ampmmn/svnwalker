@@ -1,3 +1,4 @@
+#include "app/NavigationFocusGate.h"
 #include "config/SettingsStore.h"
 #include "repo/CancelToken.h"
 #include "repo/PropfindParser.h"
@@ -40,6 +41,15 @@ void ReportCheck(bool ok, const char* expression, const char* file, int line) {
                 << "\n";                                                                            \
     }                                                                                               \
   } while (false)
+
+void TestNavigationFocusGate() {
+  svnwalker::app::NavigationFocusGate gate;
+  CHECK(!gate.focused());
+  CHECK(gate.ShouldFocus());
+  CHECK(gate.focused());
+  CHECK(!gate.ShouldFocus());
+  CHECK(!gate.ShouldFocus());
+}
 
 void TestUrlUtils() {
   std::string out;
@@ -334,6 +344,7 @@ void RunLiveTest(const std::string& url) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  TestNavigationFocusGate();
   TestUrlUtils();
   TestPropfindParser();
   TestEncoding();
