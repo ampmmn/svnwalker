@@ -98,6 +98,7 @@ add_executable(svnwalker WIN32
   src/main.cpp
   src/app/MainWindow.cpp
   src/app/IpcBridge.cpp
+  src/app/TortoiseProc.cpp
   "${GEN_DIR}/WebAssets.cpp"
 )
 
@@ -137,6 +138,7 @@ set_target_properties(svnwalker PROPERTIES
 enable_testing()
 add_executable(svnwalker_tests
   tests/test_main.cpp
+  src/app/TortoiseProc.cpp
 )
 target_include_directories(svnwalker_tests PRIVATE
   "${CMAKE_SOURCE_DIR}/src"

@@ -596,6 +596,15 @@ body.focus-preview .preview-line.current .gutter {
   color: #fff;
 }
 
+.menu-item:disabled {
+  color: var(--faint);
+}
+
+.menu-item:disabled:hover {
+  background: transparent;
+  color: var(--faint);
+}
+
 .menu-shortcut {
   color: var(--faint);
   font-size: 11px;
@@ -603,6 +612,10 @@ body.focus-preview .preview-line.current .gutter {
 
 .menu-item:hover .menu-shortcut {
   color: rgba(255, 255, 255, 0.85);
+}
+
+.menu-item:disabled:hover .menu-shortcut {
+  color: var(--faint);
 }
 
 .menu-sep {

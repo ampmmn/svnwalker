@@ -94,6 +94,7 @@
     splitRatio: 0.5,
     modal: null,
     focusedBeforeModal: null,
+    tortoiseAvailable: false,
     reconnectTimer: null,
     previewReloadTimer: null,
     contextNodeUrl: null,
@@ -965,6 +966,29 @@
       .catch((error) => showToast(`コピーに失敗しました: ${error.message}`));
   }
 
+  function showLogForUrl(url) {
+    if (!url) {
+      showToast('ログを表示する項目が選択されていません');
+      return;
+    }
+    if (!state.tortoiseAvailable) {
+      showToast('TortoiseSVN が利用できません');
+      return;
+    }
+    call('showLog', { url }).catch((error) => {
+      showToast(`ログを表示できません: ${error.message}`);
+    });
+  }
+
+  function showLogSelected() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      showToast('ログを表示する項目が選択されていません');
+      return;
+    }
+    showLogForUrl(node.url);
+  }
+
   // ---------- コンテキストメニュー ----------
   function contextMenuOpen() {
     return !el.contextMenu.classList.contains('hidden');
@@ -977,11 +1001,16 @@
     state.contextNodeUrl = null;
   }
 
-  function addMenuItem(label, action, shortcut) {
+  function addMenuItem(label, action, shortcut, options) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'menu-item';
     button.setAttribute('role', 'menuitem');
+    const disabled = Boolean(options && options.disabled);
+    if (disabled) {
+      button.disabled = true;
+      button.setAttribute('aria-disabled', 'true');
+    }
     const labelSpan = document.createElement('span');
     labelSpan.textContent = label;
     button.appendChild(labelSpan);
@@ -993,6 +1022,9 @@
     }
     button.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (disabled) {
+        return;
+      }
       hideContextMenu();
       action();
     });
@@ -1007,6 +1039,9 @@
       addMenuItem(expanded ? '閉じる' : '展開', () => toggleFolder(node.url));
     }
     addMenuItem('ブラウザで開く', () => openInBrowser(node.url), 'Enter');
+    addMenuItem('ログを表示', () => showLogForUrl(node.url), 'Ctrl-L', {
+      disabled: !state.tortoiseAvailable,
+    });
     addMenuItem('URLのコピー', () => copySelectedUrl(), 'y');
     el.contextMenu.classList.remove('hidden');
     const rect = el.contextMenu.getBoundingClientRect();
@@ -1549,6 +1584,13 @@
       }
       return;
     }
+    if (ctrlOnly && !event.shiftKey && key.toLowerCase() === 'l') {
+      event.preventDefault();
+      if (!isPreviewFocused()) {
+        showLogSelected();
+      }
+      return;
+    }
     if (event.ctrlKey || event.altKey || event.metaKey) {
       state.pendingCtrlW = null;
       return;
@@ -1939,6 +1981,12 @@
       const rawSettings = await call('getSettings', {});
       mergeSettings(rawSettings || {});
       syncSettingsForm();
+      try {
+        const availability = await call('getTortoiseProcAvailability', {});
+        state.tortoiseAvailable = Boolean(availability && availability.available);
+      } catch (_error) {
+        state.tortoiseAvailable = false;
+      }
       if (!state.settings.startUrl.trim()) {
         resetTreeAndLoad();
         openSettingsModal();

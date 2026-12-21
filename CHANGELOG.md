@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- #4 TortoiseProc.exe が利用できる場合は Ctrl-L とコンテキストメニューから TortoiseSVN のログを表示する
+
 ### Changed
 
 - #1 起動直後はフォルダーツリーにフォーカスを設定する

@@ -97,8 +97,10 @@ function createAppHarness(options) {
 
   const settings = Object.assign({}, DEFAULT_SETTINGS, config.settings || {});
   const settingsError = config.settingsError || null;
+  const tortoiseAvailable = Boolean(config.tortoiseAvailable);
   const holdMethods = new Set(config.holdMethods || ['listDirectory']);
   const pendingRequests = [];
+  const requests = [];
   const windowListeners = new Map();
 
   const windowObject = {
@@ -129,6 +131,7 @@ function createAppHarness(options) {
   };
 
   const webview = new FakeWebview((request, respond) => {
+    requests.push(request);
     if (holdMethods.has(request.method)) {
       pendingRequests.push({ request, respond });
       return;
@@ -139,6 +142,10 @@ function createAppHarness(options) {
       } else {
         respond({ result: settings });
       }
+      return;
+    }
+    if (request.method === 'getTortoiseProcAvailability') {
+      respond({ result: { available: tortoiseAvailable } });
       return;
     }
     respond({ result: null });
@@ -181,6 +188,7 @@ function createAppHarness(options) {
     document,
     window: windowObject,
     pending: pendingRequests,
+    requests,
     getElement(id) {
       return document.getElementById(id);
     },

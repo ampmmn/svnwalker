@@ -1,4 +1,5 @@
 #include "app/NavigationFocusGate.h"
+#include "app/TortoiseProc.h"
 #include "config/SettingsStore.h"
 #include "repo/CancelToken.h"
 #include "repo/PropfindParser.h"
@@ -11,6 +12,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -49,6 +51,61 @@ void TestNavigationFocusGate() {
   CHECK(gate.focused());
   CHECK(!gate.ShouldFocus());
   CHECK(!gate.ShouldFocus());
+}
+
+void TestTortoiseProc() {
+  using namespace svnwalker::app::tortoise;
+  namespace fs = std::filesystem;
+
+  CHECK_EQ(std::wstring(kDefaultTortoiseProcPath),
+           std::wstring(L"C:\\Program Files\\TortoiseSVN\\bin\\TortoiseProc.exe"));
+  CHECK(!IsTortoiseProcAvailable(L""));
+
+  wchar_t tempBuffer[32768] = {};
+  const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(tempBuffer)), tempBuffer);
+  CHECK(length > 0 && length < std::size(tempBuffer));
+  const fs::path baseDir = fs::path(std::wstring(tempBuffer, length)) / L"svnwalker_test_tortoise";
+  std::error_code ec;
+  fs::remove_all(baseDir, ec);
+  fs::create_directories(baseDir, ec);
+  const fs::path exePath = baseDir / L"TortoiseProc.exe";
+  {
+    std::ofstream out(exePath, std::ios::binary);
+    out << "dummy";
+  }
+
+  CHECK(!IsTortoiseProcAvailable(baseDir.wstring()));
+  CHECK(IsTortoiseProcAvailable(exePath.wstring()));
+  CHECK(!IsTortoiseProcAvailable((baseDir / L"missing.exe").wstring()));
+
+  std::wstring commandLine;
+  std::string error;
+  const std::wstring defaultExe = kDefaultTortoiseProcPath;
+  CHECK(BuildLogCommandLine(defaultExe, "https://example.com/repo/dir/", commandLine, error));
+  CHECK(error.empty());
+  CHECK_EQ(commandLine,
+           std::wstring(
+               L"\"C:\\Program Files\\TortoiseSVN\\bin\\TortoiseProc.exe\" /command:log "
+               L"/path:\"https://example.com/repo/dir/\""));
+  CHECK(commandLine.find(L"/command:log") != std::wstring::npos);
+
+  const std::string japaneseUrl = "https://example.com/\xE6\x97\xA5\xE6\x9C\xAC/";
+  CHECK(BuildLogCommandLine(defaultExe, japaneseUrl, commandLine, error));
+  CHECK_EQ(commandLine, std::wstring(L"\"C:\\Program Files\\TortoiseSVN\\bin\\TortoiseProc.exe\" /command:log "
+                                     L"/path:\"https://example.com/\u65E5\u672C/\""));
+  CHECK(BuildLogCommandLine(defaultExe, "ftp://example.com/repo/", commandLine, error) == false);
+  CHECK(!error.empty());
+  CHECK(commandLine.empty());
+  CHECK(BuildLogCommandLine(defaultExe, "https://example.com/a\"b", commandLine, error) == false);
+  CHECK(!error.empty());
+  CHECK(BuildLogCommandLine(L"C:\\bad\"path\\TortoiseProc.exe", "https://example.com/repo/", commandLine, error) ==
+        false);
+  CHECK(!error.empty());
+
+  CHECK(!LaunchLogWithExecutable((baseDir / L"missing.exe").wstring(), "https://example.com/repo/", error));
+  CHECK(!error.empty());
+
+  fs::remove_all(baseDir, ec);
 }
 
 void TestUrlUtils() {
@@ -345,6 +402,7 @@ void RunLiveTest(const std::string& url) {
 
 int main(int argc, char** argv) {
   TestNavigationFocusGate();
+  TestTortoiseProc();
   TestUrlUtils();
   TestPropfindParser();
   TestEncoding();

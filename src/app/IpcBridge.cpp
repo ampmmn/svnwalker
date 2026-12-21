@@ -1,5 +1,6 @@
 #include "app/IpcBridge.h"
 
+#include "app/TortoiseProc.h"
 #include "repo/WebDavClient.h"
 #include "util/UrlUtils.h"
 #include "util/Utf8.h"
@@ -191,6 +192,32 @@ void IpcBridge::HandleMessage(const std::string& text) {
       std::string error;
       if (!store_ || !store_->SetSetting(params["key"].get<std::string>(), params["value"], error)) {
         RespondError(id, "invalid_params", error.empty() ? "設定を保存できません" : error);
+        return;
+      }
+      Respond(id, json::object());
+      return;
+    }
+
+    if (method == "getTortoiseProcAvailability") {
+      json result;
+      result["available"] = tortoise::IsTortoiseProcAvailable(tortoise::kDefaultTortoiseProcPath);
+      Respond(id, result);
+      return;
+    }
+
+    if (method == "showLog") {
+      const std::string url = params.value("url", std::string());
+      if (!urlutil::IsHttpUrl(url)) {
+        RespondError(id, "invalid_params", "http:// または https:// の URL のみログを表示できます");
+        return;
+      }
+      if (!tortoise::IsTortoiseProcAvailable(tortoise::kDefaultTortoiseProcPath)) {
+        RespondError(id, "tortoise_unavailable", "TortoiseSVN が利用できません");
+        return;
+      }
+      std::string error;
+      if (!tortoise::LaunchLog(url, error)) {
+        RespondError(id, "launch_error", error);
         return;
       }
       Respond(id, json::object());
