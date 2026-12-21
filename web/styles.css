@@ -11,6 +11,7 @@
   --accent-soft: #ddf4ff;
   --accent-strong: #0550ae;
   --hover: #eef2f6;
+  --tree-row-even-bg: #f6f8fa;
   --sel-bg: #0969da;
   --sel-text: #ffffff;
   --sel-bg-weak: #dbe9f8;
@@ -267,6 +268,10 @@ body.resizing {
   white-space: nowrap;
   cursor: default;
   user-select: none;
+}
+
+.tree-row.even {
+  background: var(--tree-row-even-bg);
 }
 
 .tree-row:hover {

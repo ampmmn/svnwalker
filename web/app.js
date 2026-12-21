@@ -727,6 +727,7 @@
   function buildTreeRow(row, index) {
     const div = document.createElement('div');
     div.className = 'tree-row';
+    div.classList.toggle('even', (index + 1) % 2 === 0);
     div.style.top = `${index * ROW_H}px`;
 
     if (row.type === 'status') {
