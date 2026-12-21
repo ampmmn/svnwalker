@@ -2,6 +2,10 @@
 
 All files in this repository must use **LF** line endings.
 
+## Git 操作について
+
+- ユーザーの明示的な指示がない限り、commit と push を行わないこと
+
 ## 外部ライブラリについて
 
 - 利用している外部ライブラリのライセンスを `notices.txt`に記載している。新たにライブラリの利用を開始する場合は当該ライブラリのライセンス文を追記すること
