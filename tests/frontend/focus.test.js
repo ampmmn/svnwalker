@@ -29,6 +29,7 @@ const ROOT_NODES = [
 ];
 
 function dispatchKey(harness, key, options) {
+  let defaultPrevented = false;
   const event = Object.assign(
     {
       type: 'keydown',
@@ -39,13 +40,40 @@ function dispatchKey(harness, key, options) {
       metaKey: false,
       shiftKey: false,
       isComposing: false,
-      preventDefault() {},
+      preventDefault() {
+        defaultPrevented = true;
+      },
       stopPropagation() {},
     },
     options || {}
   );
   harness.document.dispatchEvent(event);
+  event.defaultPrevented = defaultPrevented;
   return event;
+}
+
+function selectedTreeUrl(harness) {
+  const selected = harness
+    .getElement('tree-content')
+    .children.find((row) => row.classList && row.classList.contains('selected'));
+  return selected ? selected.dataset.url : null;
+}
+
+function currentPreviewIndex(harness) {
+  const current = harness
+    .getElement('preview-content')
+    .children.find((row) => row.classList && row.classList.contains('current'));
+  return current ? Number(current.dataset.filteredIndex) : -1;
+}
+
+async function openPreviewWithLines(harness) {
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+  dispatchKey(harness, 'ArrowDown');
+  dispatchKey(harness, 'p');
+  await harness.waitForPending('readFile');
+  await harness.respondTo('readFile', {
+    result: { content: 'line1\nline2\nline3\n', encoding: 'utf-8', truncated: false, size: 18 },
+  });
 }
 
 test('起点URLがある場合、一覧取得完了前からツリーにフォーカスされる', async () => {
@@ -177,6 +205,78 @@ test('フィルター欄のフォーカスは所属ペインのフォーカス�
   treeFilter.focus();
   assert.equal(body.classList.contains('focus-tree'), true);
   assert.equal(body.classList.contains('focus-preview'), false);
+});
+
+test('ツリーフィルターで上下キーを押すとフォーカスを維持したまま選択項目が移動する', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  const filter = harness.getElement('tree-filter');
+  filter.focus();
+  assert.equal(selectedTreeUrl(harness), ROOT_NODES[0].url);
+
+  const downEvent = dispatchKey(harness, 'ArrowDown');
+  assert.equal(downEvent.defaultPrevented, true);
+  assert.equal(harness.document.activeElement, filter);
+  assert.equal(selectedTreeUrl(harness), ROOT_NODES[1].url);
+  assert.equal(harness.document.body.classList.contains('focus-tree'), true);
+
+  const upEvent = dispatchKey(harness, 'ArrowUp');
+  assert.equal(upEvent.defaultPrevented, true);
+  assert.equal(harness.document.activeElement, filter);
+  assert.equal(selectedTreeUrl(harness), ROOT_NODES[0].url);
+});
+
+test('ツリーフィルターでEscとEnterを押すとツリーへフォーカスを戻す', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  const filter = harness.getElement('tree-filter');
+  filter.focus();
+  dispatchKey(harness, 'Escape');
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+
+  filter.focus();
+  dispatchKey(harness, 'Enter');
+  assert.equal(harness.document.activeElement, harness.getElement('tree-viewport'));
+});
+
+test('プレビューフィルターで上下キーを押すとフォーカスを維持したまま現在行が移動する', async () => {
+  const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
+  await harness.start();
+  await openPreviewWithLines(harness);
+
+  const filter = harness.getElement('preview-filter');
+  filter.focus();
+  assert.equal(currentPreviewIndex(harness), 0);
+
+  const downEvent = dispatchKey(harness, 'ArrowDown');
+  assert.equal(downEvent.defaultPrevented, true);
+  assert.equal(harness.document.activeElement, filter);
+  assert.equal(currentPreviewIndex(harness), 1);
+  assert.equal(harness.document.body.classList.contains('focus-preview'), true);
+
+  const upEvent = dispatchKey(harness, 'ArrowUp');
+  assert.equal(upEvent.defaultPrevented, true);
+  assert.equal(harness.document.activeElement, filter);
+  assert.equal(currentPreviewIndex(harness), 0);
+});
+
+test('プレビューフィルターでEscとEnterを押すとプレビュー欄へフォーカスを戻す', async () => {
+  const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
+  await harness.start();
+  await openPreviewWithLines(harness);
+
+  const filter = harness.getElement('preview-filter');
+  filter.focus();
+  dispatchKey(harness, 'Escape');
+  assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
+
+  filter.focus();
+  dispatchKey(harness, 'Enter');
+  assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
 });
 
 test('モーダル表示中は両ペインとも非フォーカス表示になる', async () => {

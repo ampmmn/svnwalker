@@ -1545,7 +1545,17 @@
 
     const target = event.target;
     if (target === el.treeFilter) {
-      if (key === 'ArrowDown' || key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+      if (!event.isComposing && key === 'ArrowDown') {
+        event.preventDefault();
+        moveTreeBy(1);
+        return;
+      }
+      if (!event.isComposing && key === 'ArrowUp') {
+        event.preventDefault();
+        moveTreeBy(-1);
+        return;
+      }
+      if (key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
         event.preventDefault();
         el.treeFilter.blur();
         focusTree();
@@ -1553,7 +1563,17 @@
       return;
     }
     if (target === el.previewFilter) {
-      if (key === 'ArrowDown' || key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
+      if (!event.isComposing && key === 'ArrowDown') {
+        event.preventDefault();
+        movePreviewBy(1);
+        return;
+      }
+      if (!event.isComposing && key === 'ArrowUp') {
+        event.preventDefault();
+        movePreviewBy(-1);
+        return;
+      }
+      if (key === 'Escape' || (key === 'Enter' && !event.isComposing)) {
         event.preventDefault();
         el.previewFilter.blur();
         focusPreview();
