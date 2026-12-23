@@ -7,12 +7,14 @@ const { FakeDocument } = require('./fake-dom.js');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const INDEX_HTML = fs.readFileSync(path.join(REPO_ROOT, 'web', 'index.html'), 'utf8');
+const I18N_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'web', 'i18n.js'), 'utf8');
 const APP_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'web', 'app.js'), 'utf8');
 
 const DEFAULT_SETTINGS = {
   startUrl: 'https://example.com/repo/',
   username: '',
   password: '',
+  language: 'ja',
   previewExtensions: ['.txt'],
   previewMaxBytes: 2 * 1024 * 1024,
   previewFilterPresets: [],
@@ -161,6 +163,7 @@ function createAppHarness(options) {
     clearTimeout: windowObject.clearTimeout,
     console,
   };
+  vm.runInNewContext(I18N_SOURCE, sandbox, { filename: path.join('web', 'i18n.js') });
   vm.runInNewContext(APP_SOURCE, sandbox, { filename: path.join('web', 'app.js') });
 
   async function flush(rounds) {

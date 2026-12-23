@@ -248,6 +248,8 @@ class FakeDocument {
     this.listeners = new Map();
     this.elements = new Map();
     this.body = new FakeElement(this, 'body', '', '');
+    this.documentElement = new FakeElement(this, 'html', '', '');
+    this.documentElement.lang = '';
     this.activeElement = this.body;
   }
 

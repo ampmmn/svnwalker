@@ -56,6 +56,10 @@ std::vector<std::string> NormalizeExtensions(const std::vector<std::string>& inp
   return result;
 }
 
+bool IsSupportedLanguage(const std::string& language) {
+  return language == "en" || language == "ja";
+}
+
 // 名前とキーワードが両方入力されたプリセットだけを順序を保って残す
 std::vector<PreviewFilterPreset> NormalizePresets(const std::vector<PreviewFilterPreset>& input) {
   std::vector<PreviewFilterPreset> result;
@@ -85,7 +89,7 @@ bool EncryptPassword(const std::string& plain, std::string& base64Out, std::stri
   entropy.cbData = static_cast<DWORD>(sizeof(kPasswordEntropy) - 1);
   DATA_BLOB outBlob{};
   if (!CryptProtectData(&inBlob, L"svnwalker", &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
-    error = "パスワードの暗号化に失敗しました (コード " + std::to_string(GetLastError()) + ")";
+    error = "Failed to encrypt password (code " + std::to_string(GetLastError()) + ")";
     return false;
   }
   std::vector<uint8_t> encrypted(outBlob.pbData, outBlob.pbData + outBlob.cbData);
@@ -100,7 +104,7 @@ std::string DecryptPassword(const std::string& stored, std::string& error) {
   }
   std::vector<uint8_t> encrypted;
   if (!util::Base64Decode(stored, encrypted)) {
-    error = "保存されたパスワードを復号できません";
+    error = "Cannot decode the stored password";
     return {};
   }
   DATA_BLOB inBlob{};
@@ -111,7 +115,7 @@ std::string DecryptPassword(const std::string& stored, std::string& error) {
   entropy.cbData = static_cast<DWORD>(sizeof(kPasswordEntropy) - 1);
   DATA_BLOB outBlob{};
   if (!CryptUnprotectData(&inBlob, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
-    error = "保存されたパスワードを復号できません (コード " + std::to_string(GetLastError()) + ")";
+    error = "Cannot decrypt the stored password (code " + std::to_string(GetLastError()) + ")";
     return {};
   }
   std::string plain(reinterpret_cast<const char*>(outBlob.pbData), outBlob.cbData);
@@ -140,7 +144,7 @@ bool SettingsStore::Open(const std::filesystem::path& path, std::string& error) 
   error.clear();
 
   if (path.empty()) {
-    error = "設定ファイルのパスが空です";
+    error = "Settings file path is empty";
     return false;
   }
   const std::filesystem::path parent = path.parent_path();
@@ -148,7 +152,7 @@ bool SettingsStore::Open(const std::filesystem::path& path, std::string& error) 
     std::error_code ec;
     std::filesystem::create_directories(parent, ec);
     if (ec) {
-      error = "設定ディレクトリを作成できません: " + util::WideToUtf8(parent.wstring());
+      error = "Cannot create settings directory: " + util::WideToUtf8(parent.wstring());
       return false;
     }
   }
@@ -157,7 +161,7 @@ bool SettingsStore::Open(const std::filesystem::path& path, std::string& error) 
   const int rc = sqlite3_open_v2(pathUtf8_.c_str(), &db_,
                                   SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
   if (rc != SQLITE_OK) {
-    error = std::string("設定データベースを開けません: ") + (db_ ? sqlite3_errmsg(db_) : "不明なエラー");
+    error = std::string("Cannot open settings database: ") + (db_ ? sqlite3_errmsg(db_) : "unknown error");
     if (db_) {
       sqlite3_close(db_);
       db_ = nullptr;
@@ -171,7 +175,7 @@ bool SettingsStore::Open(const std::filesystem::path& path, std::string& error) 
                                     "key TEXT PRIMARY KEY, value TEXT NOT NULL);",
                                     nullptr, nullptr, &execError);
   if (createRc != SQLITE_OK) {
-    error = std::string("設定テーブルを作成できません: ") + (execError ? execError : "不明なエラー");
+    error = std::string("Cannot create settings table: ") + (execError ? execError : "unknown error");
     if (execError) {
       sqlite3_free(execError);
     }
@@ -214,7 +218,7 @@ std::optional<std::string> SettingsStore::GetRaw(const std::string& key) {
 bool SettingsStore::SetRaw(const std::string& key, const std::string& value, std::string& error) {
   error.clear();
   if (!db_) {
-    error = "設定データベースが開かれていません";
+    error = "Settings database is not open";
     return false;
   }
   sqlite3_stmt* stmt = nullptr;
@@ -222,7 +226,7 @@ bool SettingsStore::SetRaw(const std::string& key, const std::string& value, std
       "INSERT INTO settings(key, value) VALUES(?1, ?2) "
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value";
   if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-    error = std::string("設定の保存に失敗しました: ") + sqlite3_errmsg(db_);
+    error = std::string("Failed to save settings: ") + sqlite3_errmsg(db_);
     return false;
   }
   sqlite3_bind_text(stmt, 1, key.c_str(), static_cast<int>(key.size()), SQLITE_TRANSIENT);
@@ -230,7 +234,7 @@ bool SettingsStore::SetRaw(const std::string& key, const std::string& value, std
   const int rc = sqlite3_step(stmt);
   sqlite3_finalize(stmt);
   if (rc != SQLITE_DONE) {
-    error = std::string("設定の保存に失敗しました: ") + sqlite3_errmsg(db_);
+    error = std::string("Failed to save settings: ") + sqlite3_errmsg(db_);
     return false;
   }
   return true;
@@ -247,6 +251,11 @@ AppSettings SettingsStore::Load() {
   }
   if (const auto username = GetRaw("username")) {
     settings.username = *username;
+  }
+  if (const auto language = GetRaw("language")) {
+    if (IsSupportedLanguage(*language)) {
+      settings.language = *language;
+    }
   }
   if (const auto encrypted = GetRaw("password_enc")) {
     std::string decryptError;
@@ -307,22 +316,35 @@ AppSettings SettingsStore::Load() {
 bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& value, std::string& error) {
   error.clear();
   if (!db_) {
-    error = "設定データベースが開かれていません";
+    error = "Settings database is not open";
     return false;
   }
 
   if (key == "startUrl" || key == "username") {
     if (!value.is_string()) {
-      error = key + " は文字列で指定してください";
+      error = key + " must be a string";
       return false;
     }
     const std::string rawKey = key == "startUrl" ? "start_url" : "username";
     return SetRaw(rawKey, value.get<std::string>(), error);
   }
 
+  if (key == "language") {
+    if (!value.is_string()) {
+      error = "language must be a string";
+      return false;
+    }
+    const std::string language = value.get<std::string>();
+    if (!IsSupportedLanguage(language)) {
+      error = "language must be en or ja";
+      return false;
+    }
+    return SetRaw("language", language, error);
+  }
+
   if (key == "password") {
     if (!value.is_string()) {
-      error = "password は文字列で指定してください";
+      error = "password must be a string";
       return false;
     }
     std::string encrypted;
@@ -334,13 +356,13 @@ bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& val
 
   if (key == "previewExtensions") {
     if (!value.is_array()) {
-      error = "previewExtensions は文字列の配列で指定してください";
+      error = "previewExtensions must be an array of strings";
       return false;
     }
     std::vector<std::string> values;
     for (const auto& item : value) {
       if (!item.is_string()) {
-        error = "previewExtensions は文字列の配列で指定してください";
+        error = "previewExtensions must be an array of strings";
         return false;
       }
       values.push_back(item.get<std::string>());
@@ -357,11 +379,11 @@ bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& val
     } else if (value.is_number_integer()) {
       bytes = value.get<long long>();
     } else {
-      error = "previewMaxBytes は整数で指定してください";
+      error = "previewMaxBytes must be an integer";
       return false;
     }
     if (bytes <= 0) {
-      error = "previewMaxBytes は正の整数で指定してください";
+      error = "previewMaxBytes must be a positive integer";
       return false;
     }
     bytes = std::clamp<long long>(bytes, kMinPreviewBytes, kMaxPreviewBytes);
@@ -370,14 +392,14 @@ bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& val
 
   if (key == "previewFilterPresets") {
     if (!value.is_array()) {
-      error = "previewFilterPresets はオブジェクトの配列で指定してください";
+      error = "previewFilterPresets must be an array of objects";
       return false;
     }
     std::vector<PreviewFilterPreset> values;
     for (const auto& item : value) {
       if (!item.is_object() || !item.contains("name") || !item.contains("keyword") ||
           !item["name"].is_string() || !item["keyword"].is_string()) {
-        error = "previewFilterPresets の各要素は name と keyword の文字列を持つオブジェクトで指定してください";
+        error = "Each previewFilterPresets item must be an object with string name and keyword";
         return false;
       }
       values.push_back({item["name"].get<std::string>(), item["keyword"].get<std::string>()});
@@ -393,7 +415,7 @@ bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& val
     return SetRaw("preview_filter_presets", array.dump(), error);
   }
 
-  error = "不明な設定キーです: " + key;
+  error = "Unknown setting key: " + key;
   return false;
 }
 

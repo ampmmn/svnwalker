@@ -35,23 +35,23 @@ RepoError MapHttpStatus(DWORD status, bool listing) {
   switch (status) {
     case 401:
       return RepoError::Make(ErrorCode::Auth,
-                             "認証に失敗しました。ユーザー名とパスワードを確認してください" + suffix);
+                             "Authentication failed. Check the username and password" + suffix);
     case 403:
-      return RepoError::Make(ErrorCode::Forbidden, "アクセスが拒否されました" + suffix);
+      return RepoError::Make(ErrorCode::Forbidden, "Access was denied" + suffix);
     case 404:
-      return RepoError::Make(ErrorCode::NotFound, "リソースが見つかりません" + suffix);
+      return RepoError::Make(ErrorCode::NotFound, "Resource was not found" + suffix);
     case 405:
     case 501:
       if (listing) {
         return RepoError::Make(ErrorCode::Unsupported,
-                               "このサーバは PROPFIND に対応していません" + suffix);
+                               "This server does not support PROPFIND" + suffix);
       }
-      return RepoError::Make(ErrorCode::Unsupported, "この HTTP メソッドはサポートされていません" + suffix);
+      return RepoError::Make(ErrorCode::Unsupported, "This HTTP method is not supported" + suffix);
     default:
       if (status >= 500) {
-        return RepoError::Make(ErrorCode::Server, "サーバでエラーが発生しました" + suffix);
+        return RepoError::Make(ErrorCode::Server, "A server error occurred" + suffix);
       }
-      return RepoError::Make(ErrorCode::Server, "予期しない HTTP 応答を受信しました" + suffix);
+      return RepoError::Make(ErrorCode::Server, "Received an unexpected HTTP response" + suffix);
   }
 }
 
@@ -85,7 +85,7 @@ Result<std::vector<RepoNode>> WebDavClient::ListDirectory(const std::string& url
   }
   if (httpResult.truncated) {
     return Result<std::vector<RepoNode>>::Failure(
-        RepoError::Make(ErrorCode::InvalidResponse, "一覧の応答サイズが大きすぎます"));
+        RepoError::Make(ErrorCode::InvalidResponse, "The listing response is too large"));
   }
 
   std::vector<DavEntry> entries;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,18 +10,18 @@
   <div id="layout">
     <section id="tree-pane" class="pane">
       <div class="pane-toolbar">
-        <button id="settings-btn" class="icon-btn" type="button" title="アプリ設定 (F10 / ga)" aria-label="アプリ設定">
+        <button id="settings-btn" class="icon-btn" type="button" title="App Settings (F10 / ga)" aria-label="App Settings" data-i18n-title="settings.tooltip" data-i18n-aria-label="settings.ariaLabel">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.07 7.07 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.74 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
         </button>
       </div>
       <div class="tree-head" id="tree-head" aria-hidden="true">
-        <div class="th cell-name">名前</div>
-        <div class="th cell-rev">更新Rev</div>
-        <div class="th cell-date">更新日時</div>
-        <div class="th cell-author">コミット者</div>
+        <div class="th cell-name" data-i18n="tree.header.name">Name</div>
+        <div class="th cell-rev" data-i18n="tree.header.rev">Rev</div>
+        <div class="th cell-date" data-i18n="tree.header.date">Updated</div>
+        <div class="th cell-author" data-i18n="tree.header.author">Author</div>
       </div>
       <div class="body-wrap">
-        <div id="tree-viewport" class="tree-viewport" tabindex="0" role="tree" aria-label="リポジトリツリー">
+        <div id="tree-viewport" class="tree-viewport" tabindex="0" role="tree" aria-label="Repository tree" data-i18n-aria-label="tree.treeAria">
           <div id="tree-content" class="tree-content"></div>
         </div>
         <div id="tree-empty" class="empty-state hidden">
@@ -30,39 +30,39 @@
           <div id="tree-empty-sub" class="empty-sub"></div>
         </div>
       </div>
-      <div id="tree-search-pane" class="tree-search-pane hidden" aria-label="ツリー検索">
+      <div id="tree-search-pane" class="tree-search-pane hidden" aria-label="Tree search" data-i18n-aria-label="treeSearch.paneAria">
         <div class="tree-search-head">
           <div class="filter-box" id="tree-search-box">
             <span class="filter-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.3 10.3 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-            <input id="tree-search-input" class="filter-input" type="text" placeholder="現在の階層を検索 (Ctrl-F /)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="ツリー検索キーワード">
+            <input id="tree-search-input" class="filter-input" type="text" placeholder="Search this level (Ctrl-F /)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Tree search keyword" data-i18n-placeholder="treeSearch.placeholder" data-i18n-aria-label="treeSearch.inputAria">
           </div>
           <label class="tree-search-all-label" for="tree-search-all">
             <input id="tree-search-all" class="tree-search-all-check" type="checkbox">
-            <span>すべての階層を表示する</span>
+            <span data-i18n="treeSearch.showAll">Show all levels</span>
           </label>
         </div>
-        <div id="tree-search-results" class="tree-search-results" role="listbox" tabindex="0" aria-label="検索結果"></div>
+        <div id="tree-search-results" class="tree-search-results" role="listbox" tabindex="0" aria-label="Search results" data-i18n-aria-label="treeSearch.resultsAria"></div>
       </div>
     </section>
 
-    <div id="splitter" class="splitter hidden" role="separator" aria-orientation="vertical" aria-label="ペインの分割位置"></div>
+    <div id="splitter" class="splitter hidden" role="separator" aria-orientation="vertical" aria-label="Pane divider" data-i18n-aria-label="splitter.aria"></div>
 
     <section id="preview-pane" class="pane hidden">
       <div class="pane-toolbar">
         <div class="filter-box" id="preview-filter-box">
           <span class="filter-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.3 10.3 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
-          <input id="preview-filter" class="filter-input" type="text" placeholder="行をフィルター (/)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="プレビューフィルター">
-          <button id="preview-filter-clear" class="filter-clear hidden" type="button" title="フィルターをクリア" aria-label="フィルターをクリア">×</button>
-          <button id="preview-preset-toggle" class="filter-dropdown-btn" type="button" title="プリセット条件を選択" aria-label="プリセット条件を選択" aria-haspopup="listbox" aria-controls="preview-preset-menu" aria-expanded="false">▾</button>
+          <input id="preview-filter" class="filter-input" type="text" placeholder="Filter lines (/)" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Preview filter" data-i18n-placeholder="previewFilter.placeholder" data-i18n-aria-label="previewFilter.aria">
+          <button id="preview-filter-clear" class="filter-clear hidden" type="button" title="Clear filter" aria-label="Clear filter" data-i18n-title="previewFilter.clearTitle" data-i18n-aria-label="previewFilter.clearAria">×</button>
+          <button id="preview-preset-toggle" class="filter-dropdown-btn" type="button" title="Select a preset condition" aria-label="Select a preset condition" aria-haspopup="listbox" aria-controls="preview-preset-menu" aria-expanded="false" data-i18n-title="previewPreset.selectTitle" data-i18n-aria-label="previewPreset.selectAria">▾</button>
         </div>
-        <button id="preview-preset-settings-btn" class="icon-btn" type="button" title="プリセット条件の設定" aria-label="プリセット条件の設定">
+        <button id="preview-preset-settings-btn" class="icon-btn" type="button" title="Preset condition settings" aria-label="Preset condition settings" data-i18n-title="previewPreset.settingsTitle" data-i18n-aria-label="previewPreset.settingsAria">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 6h10v2H4V6zm12 0h4v2h-4V6zm-4-2h2v6h-2V4zM4 16h4v2H4v-2zm6 0h10v2H10v-2zm2-2h2v6h-2v-6z"/></svg>
         </button>
         <div id="preview-title" class="preview-title" title=""></div>
       </div>
       <div id="preview-notice" class="notice hidden" role="status"></div>
       <div class="body-wrap">
-        <div id="preview-viewport" class="preview-viewport" tabindex="0" role="textbox" aria-readonly="true" aria-label="ファイルプレビュー">
+        <div id="preview-viewport" class="preview-viewport" tabindex="0" role="textbox" aria-readonly="true" aria-label="File preview" data-i18n-aria-label="preview.viewportAria">
           <div id="preview-content" class="preview-content"></div>
         </div>
         <div id="preview-empty" class="empty-state hidden">
@@ -77,134 +77,143 @@
 
   <div id="context-menu" class="context-menu hidden" role="menu"></div>
 
-  <div id="preview-preset-menu" class="preset-menu hidden" role="listbox" aria-label="プリセット条件"></div>
+  <div id="preview-preset-menu" class="preset-menu hidden" role="listbox" aria-label="Preset conditions" data-i18n-aria-label="previewPreset.menuAria"></div>
 
   <div id="modal-overlay" class="modal-overlay hidden">
     <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-header">
-        <span id="settings-title">アプリ設定</span>
-        <button id="settings-close" class="modal-close" type="button" title="閉じる" aria-label="設定を閉じる">×</button>
+        <span id="settings-title" data-i18n="settings.title">App Settings</span>
+        <button id="settings-close" class="modal-close" type="button" title="Close" aria-label="Close settings" data-i18n-title="common.close" data-i18n-aria-label="settings.closeAria">×</button>
       </div>
       <div class="modal-body">
         <div class="field">
-          <label for="set-start-url">起点URL</label>
+          <label for="set-language" data-i18n="settings.languageLabel">Language</label>
+          <select id="set-language">
+            <option value="en" data-i18n="settings.language.en">English</option>
+            <option value="ja" data-i18n="settings.language.ja">日本語</option>
+          </select>
+          <div class="field-hint" data-i18n="settings.languageHint">Changes are applied and saved immediately.</div>
+        </div>
+        <div class="field">
+          <label for="set-start-url" data-i18n="settings.startUrlLabel">Start URL</label>
           <input id="set-start-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://svn.apache.org/repos/asf/">
-          <div class="field-hint">http:// または https:// で始まる mod_dav_svn のURL（例: https://svn.apache.org/repos/asf/）</div>
+          <div class="field-hint" data-i18n="settings.startUrlHint">URL of a mod_dav_svn repository starting with http:// or https:// (e.g. https://svn.apache.org/repos/asf/)</div>
         </div>
         <div class="field">
-          <label for="set-username">ユーザ名</label>
-          <input id="set-username" type="text" spellcheck="false" autocomplete="off" placeholder="（認証が必要な場合のみ）">
+          <label for="set-username" data-i18n="settings.usernameLabel">Username</label>
+          <input id="set-username" type="text" spellcheck="false" autocomplete="off" placeholder="(only when authentication is required)" data-i18n-placeholder="settings.authPlaceholder">
         </div>
         <div class="field">
-          <label for="set-password">パスワード</label>
-          <input id="set-password" type="password" spellcheck="false" autocomplete="off" placeholder="（認証が必要な場合のみ）">
-          <div class="field-hint">パスワードはWindowsのDPAPIで暗号化して保存されます。</div>
+          <label for="set-password" data-i18n="settings.passwordLabel">Password</label>
+          <input id="set-password" type="password" spellcheck="false" autocomplete="off" placeholder="(only when authentication is required)" data-i18n-placeholder="settings.authPlaceholder">
+          <div class="field-hint" data-i18n="settings.passwordHint">The password is encrypted and saved using Windows DPAPI.</div>
         </div>
         <div class="field">
-          <label for="set-extensions">プレビュー対象拡張子</label>
+          <label for="set-extensions" data-i18n="settings.extensionsLabel">Preview extensions</label>
           <input id="set-extensions" type="text" spellcheck="false" autocomplete="off" placeholder=".txt, .md">
-          <div class="field-hint">カンマ区切りで複数指定できます（例: .txt, .md）。初期値は .txt です。</div>
+          <div class="field-hint" data-i18n="settings.extensionsHint">You can specify multiple extensions separated by commas (e.g. .txt, .md). The default is .txt.</div>
         </div>
         <div class="field">
-          <label for="set-max-kb">プレビュー最大サイズ (KB)</label>
+          <label for="set-max-kb" data-i18n="settings.maxKbLabel">Preview max size (KB)</label>
           <input id="set-max-kb" type="number" min="1" max="65536" step="1" inputmode="numeric">
-          <div id="set-max-hint" class="field-hint">初期値は 2048 KB (2 MiB) です。超過分は先頭のみ表示します。</div>
+          <div id="set-max-hint" class="field-hint" data-i18n="settings.maxHint.default">The default is 2048 KB (2 MiB). Only the beginning is shown when the size is exceeded.</div>
         </div>
       </div>
     </div>
 
     <div id="preset-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="preset-title">
       <div class="modal-header">
-        <span id="preset-title">フィルタープリセット</span>
-        <button id="preset-close" class="modal-close" type="button" title="閉じる" aria-label="プリセット設定を閉じる">×</button>
+        <span id="preset-title" data-i18n="presetModal.title">Filter Presets</span>
+        <button id="preset-close" class="modal-close" type="button" title="Close" aria-label="Close preset settings" data-i18n-title="common.close" data-i18n-aria-label="presetModal.closeAria">×</button>
       </div>
       <div class="modal-body">
-        <div class="field-hint">よく使うフィルター条件を「名前」と「キーワード」の組で登録できます。名前とキーワードの両方が入力されたプリセットだけがフィルター欄のドロップダウンに表示され、入力内容は即時保存されます。</div>
+        <div class="field-hint" data-i18n="presetModal.description">You can save frequently used filter conditions as pairs of a name and a keyword. Only presets with both a name and a keyword are shown in the filter dropdown, and changes are saved immediately.</div>
         <div id="preset-list" class="preset-list"></div>
         <div class="preset-actions">
-          <button id="preset-add" class="preset-add-btn" type="button">プリセットを追加</button>
+          <button id="preset-add" class="preset-add-btn" type="button" data-i18n="presetModal.add">Add preset</button>
         </div>
       </div>
     </div>
 
     <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <div class="modal-header">
-        <span id="help-title">キー操作のヘルプ</span>
-        <button id="help-close" class="modal-close" type="button" title="閉じる" aria-label="ヘルプを閉じる">×</button>
+        <span id="help-title" data-i18n="help.title">Keyboard Help</span>
+        <button id="help-close" class="modal-close" type="button" title="Close" aria-label="Close help" data-i18n-title="common.close" data-i18n-aria-label="help.closeAria">×</button>
       </div>
       <div class="modal-body">
         <div class="help-section">
-          <h3>ツリービュー</h3>
+          <h3 data-i18n="help.section.tree">Tree View</h3>
           <div class="help-grid">
-            <div><kbd>↑</kbd> / <kbd>k</kbd></div><div>現在位置を上に移動</div>
-            <div><kbd>↓</kbd> / <kbd>j</kbd></div><div>現在位置を下に移動</div>
-            <div><kbd>→</kbd> / <kbd>l</kbd></div><div>フォルダを展開</div>
-            <div><kbd>←</kbd> / <kbd>h</kbd></div><div>展開中のフォルダを畳む / 既に畳まれたフォルダとファイルは親項目へ移動</div>
-            <div><kbd>Enter</kbd></div><div>フォルダは展開、ファイルはブラウザで開く</div>
-            <div><kbd>o</kbd></div><div>フォルダ/ファイルをブラウザで開く</div>
-            <div><kbd>Ctrl-F</kbd> / <kbd>/</kbd></div><div>ツリー検索欄を表示</div>
-            <div><kbd>Home</kbd> / <kbd>gg</kbd></div><div>最も上の項目へ移動</div>
-            <div><kbd>End</kbd> / <kbd>G</kbd></div><div>最も下の項目へ移動</div>
-            <div><kbd>PageDown</kbd> / <kbd>PageUp</kbd></div><div>1ページ分下 / 上にスクロール</div>
-            <div><kbd>p</kbd></div><div>プレビュー表示 / 非表示切替</div>
-            <div><kbd>y</kbd> / <kbd>Ctrl-C</kbd></div><div>選択した項目のURLをコピー</div>
-            <div><kbd>Ctrl-L</kbd></div><div>選択した項目のログを表示（TortoiseSVN が必要）</div>
-            <div><kbd>?</kbd></div><div>キー操作のヘルプを表示</div>
-            <div><kbd>F10</kbd> / <kbd>ga</kbd></div><div>アプリ設定を表示</div>
-            <div>クリック</div><div>フォルダは展開 / 閉じるのトグル、ファイルは選択</div>
-            <div>ダブルクリック</div><div>ファイルはブラウザで開く</div>
-            <div>右クリック</div><div>コンテキストメニューを表示</div>
+            <div><kbd>↑</kbd> / <kbd>k</kbd></div><div data-i18n="help.tree.up">Move the current position up</div>
+            <div><kbd>↓</kbd> / <kbd>j</kbd></div><div data-i18n="help.tree.down">Move the current position down</div>
+            <div><kbd>→</kbd> / <kbd>l</kbd></div><div data-i18n="help.tree.expand">Expand the folder</div>
+            <div><kbd>←</kbd> / <kbd>h</kbd></div><div data-i18n="help.tree.collapse">Collapse an expanded folder / move to the parent for a collapsed folder or file</div>
+            <div><kbd>Enter</kbd></div><div data-i18n="help.tree.enter">Expand a folder, or open a file in the browser</div>
+            <div><kbd>o</kbd></div><div data-i18n="help.tree.open">Open the folder or file in the browser</div>
+            <div><kbd>Ctrl-F</kbd> / <kbd>/</kbd></div><div data-i18n="help.tree.search">Show the tree search bar</div>
+            <div><kbd>Home</kbd> / <kbd>gg</kbd></div><div data-i18n="help.tree.home">Move to the top item</div>
+            <div><kbd>End</kbd> / <kbd>G</kbd></div><div data-i18n="help.tree.end">Move to the bottom item</div>
+            <div><kbd>PageDown</kbd> / <kbd>PageUp</kbd></div><div data-i18n="help.tree.page">Scroll down / up by one page</div>
+            <div><kbd>p</kbd></div><div data-i18n="help.tree.previewToggle">Show / hide the preview</div>
+            <div><kbd>y</kbd> / <kbd>Ctrl-C</kbd></div><div data-i18n="help.tree.copyUrl">Copy the URL of the selected item</div>
+            <div><kbd>Ctrl-L</kbd></div><div data-i18n="help.tree.log">Show the log of the selected item (requires TortoiseSVN)</div>
+            <div><kbd>?</kbd></div><div data-i18n="help.tree.help">Show keyboard help</div>
+            <div><kbd>F10</kbd> / <kbd>ga</kbd></div><div data-i18n="help.tree.settings">Show app settings</div>
+            <div data-i18n="help.tree.clickShortcut">Click</div><div data-i18n="help.tree.click">Toggle expand / collapse for folders; select files</div>
+            <div data-i18n="help.tree.dblclickShortcut">Double-click</div><div data-i18n="help.tree.dblclick">Open the file in the browser</div>
+            <div data-i18n="help.tree.rightClickShortcut">Right-click</div><div data-i18n="help.tree.rightClick">Show the context menu</div>
           </div>
         </div>
         <div class="help-section">
-          <h3>プレビュー</h3>
+          <h3 data-i18n="help.section.preview">Preview</h3>
           <div class="help-grid">
-            <div><kbd>↑</kbd> / <kbd>k</kbd></div><div>現在行を上に移動</div>
-            <div><kbd>↓</kbd> / <kbd>j</kbd></div><div>現在行を下に移動</div>
-            <div><kbd>Home</kbd> / <kbd>gg</kbd></div><div>最も上の行へ移動</div>
-            <div><kbd>End</kbd> / <kbd>G</kbd></div><div>最も下の行へ移動</div>
-            <div><kbd>PageDown</kbd> / <kbd>PageUp</kbd></div><div>1ページ分下 / 上にスクロール</div>
-            <div><kbd>/</kbd></div><div>行フィルター欄にフォーカスを移動</div>
-            <div><kbd>y</kbd> / <kbd>Ctrl-C</kbd></div><div>現在行の内容をコピー</div>
-            <div><kbd>p</kbd></div><div>プレビューを閉じる</div>
-            <div><kbd>Esc</kbd></div><div>フィルターを解除（設定時） / プレビューを閉じてツリービューへフォーカス（未設定時）</div>
-            <div><kbd>?</kbd></div><div>キー操作のヘルプを表示</div>
-            <div><kbd>F10</kbd> / <kbd>ga</kbd></div><div>アプリ設定を表示</div>
+            <div><kbd>↑</kbd> / <kbd>k</kbd></div><div data-i18n="help.preview.up">Move the current line up</div>
+            <div><kbd>↓</kbd> / <kbd>j</kbd></div><div data-i18n="help.preview.down">Move the current line down</div>
+            <div><kbd>Home</kbd> / <kbd>gg</kbd></div><div data-i18n="help.preview.top">Move to the top line</div>
+            <div><kbd>End</kbd> / <kbd>G</kbd></div><div data-i18n="help.preview.bottom">Move to the bottom line</div>
+            <div><kbd>PageDown</kbd> / <kbd>PageUp</kbd></div><div data-i18n="help.preview.page">Scroll down / up by one page</div>
+            <div><kbd>/</kbd></div><div data-i18n="help.preview.filterFocus">Move focus to the line filter bar</div>
+            <div><kbd>y</kbd> / <kbd>Ctrl-C</kbd></div><div data-i18n="help.preview.copy">Copy the current line</div>
+            <div><kbd>p</kbd></div><div data-i18n="help.preview.close">Close the preview</div>
+            <div><kbd>Esc</kbd></div><div data-i18n="help.preview.esc">Clear the filter (when set) / close the preview and focus the tree view (when not set)</div>
+            <div><kbd>?</kbd></div><div data-i18n="help.tree.help">Show keyboard help</div>
+            <div><kbd>F10</kbd> / <kbd>ga</kbd></div><div data-i18n="help.tree.settings">Show app settings</div>
           </div>
         </div>
         <div class="help-section">
-          <h3>ペイン間のフォーカス移動</h3>
+          <h3 data-i18n="help.section.focus">Pane Focus</h3>
           <div class="help-grid">
-            <div><kbd>Ctrl-w</kbd> → <kbd>h</kbd></div><div>ツリービューへフォーカスを移動</div>
-            <div><kbd>Ctrl-w</kbd> → <kbd>l</kbd></div><div>プレビューペインへフォーカスを移動</div>
+            <div><kbd>Ctrl-w</kbd> → <kbd>h</kbd></div><div data-i18n="help.focus.toTree">Move focus to the tree view</div>
+            <div><kbd>Ctrl-w</kbd> → <kbd>l</kbd></div><div data-i18n="help.focus.toPreview">Move focus to the preview pane</div>
           </div>
         </div>
         <div class="help-section">
-          <h3>ツリー検索欄</h3>
+          <h3 data-i18n="help.section.treeSearch">Tree Search Bar</h3>
           <div class="help-grid">
-            <div>キーワード入力</div><div>現在の階層から一致する項目をインクリメンタルに表示（スペース区切り: AND、<kbd>|</kbd> 区切り: OR）</div>
-            <div><kbd>Ctrl-A</kbd> / <kbd>Alt-A</kbd></div><div>「すべての階層を表示する」の切替</div>
-            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div>検索結果の選択項目を上下に移動（フォーカスは結果欄へ移動）</div>
-            <div>先頭の <kbd>..</kbd></div><div>1階層上のフォルダへ移動（現在の階層のみ表示時）</div>
-            <div><kbd>Enter</kbd></div><div>選択項目をツリービューで選択（フォルダは結果一覧を更新、ファイルは検索欄を閉じる）</div>
-            <div><kbd>Esc</kbd></div><div>キーワードをクリア（未入力時は検索欄を閉じてツリービューへフォーカス）</div>
+            <div data-i18n="help.treeSearch.keywordShortcut">Keyword input</div><div data-i18n-html="help.treeSearch.keyword">Incrementally show matching items from the current level (space: AND, <kbd>|</kbd>: OR)</div>
+            <div><kbd>Ctrl-A</kbd> / <kbd>Alt-A</kbd></div><div data-i18n="help.treeSearch.toggleAll">Toggle "Show all levels"</div>
+            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div data-i18n="help.treeSearch.move">Move the selection in the search results (focus moves to the results)</div>
+            <div data-i18n-html="help.treeSearch.parentShortcut">Top <kbd>..</kbd></div><div data-i18n="help.treeSearch.parent">Move up one level (when showing only the current level)</div>
+            <div><kbd>Enter</kbd></div><div data-i18n="help.treeSearch.enter">Select the item in the tree view (folders refresh the results; files close the search bar)</div>
+            <div><kbd>Esc</kbd></div><div data-i18n="help.treeSearch.esc">Clear the keyword (if empty, close the search bar and focus the tree view)</div>
           </div>
         </div>
         <div class="help-section">
-          <h3>プレビューのフィルター欄</h3>
+          <h3 data-i18n="help.section.previewFilter">Preview Filter Bar</h3>
           <div class="help-grid">
-            <div>キーワード入力</div><div>行をインクリメンタルに絞り込み（スペース区切り: AND、<kbd>|</kbd> 区切り: OR）</div>
-            <div>ドロップダウンボタン</div><div>登録済みのプリセット条件を一覧表示し、選択した条件を適用</div>
-            <div>プリセット設定ボタン</div><div>プリセット条件の設定画面を表示（新規作成・編集・削除・並び替え）</div>
-            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div>プレビューの現在行を上下に移動（ドロップダウン表示中はプリセットの選択項目を移動）</div>
-            <div>プレビューフィルター欄 <kbd>Enter</kbd></div><div>プレビュー欄にフォーカスを戻す（ドロップダウン表示中は選択中のプリセットを適用）</div>
-            <div>プレビューフィルター欄 <kbd>Esc</kbd></div><div>ドロップダウン表示中は一覧を閉じる。フィルターを解除してプレビュー欄へフォーカス（設定時） / プレビューを閉じてツリービューへフォーカス（未設定時）</div>
+            <div data-i18n="help.previewFilter.keywordShortcut">Keyword input</div><div data-i18n-html="help.previewFilter.keyword">Incrementally filter lines (space: AND, <kbd>|</kbd>: OR)</div>
+            <div data-i18n="help.previewFilter.dropdownShortcut">Dropdown button</div><div data-i18n="help.previewFilter.dropdown">Show saved presets and apply the selected one</div>
+            <div data-i18n="help.previewFilter.settingsButtonShortcut">Preset settings button</div><div data-i18n="help.previewFilter.settingsButton">Show the preset settings screen (add, edit, delete, reorder)</div>
+            <div><kbd>↑</kbd> / <kbd>↓</kbd></div><div data-i18n="help.previewFilter.arrows">Move the current preview line up or down (or move through presets while the dropdown is open)</div>
+            <div data-i18n-html="help.previewFilter.enterShortcut">Preview filter <kbd>Enter</kbd></div><div data-i18n="help.previewFilter.enter">Return focus to the preview (or apply the selected preset while the dropdown is open)</div>
+            <div data-i18n-html="help.previewFilter.escShortcut">Preview filter <kbd>Esc</kbd></div><div data-i18n="help.previewFilter.esc">Close the dropdown while it is open. Clear the filter and focus the preview (when set) / close the preview and focus the tree view (when not set)</div>
           </div>
         </div>
       </div>
     </div>
   </div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

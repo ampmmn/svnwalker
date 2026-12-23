@@ -318,6 +318,7 @@ void TestSettingsStore() {
     CHECK(defaults.startUrl.empty());
     CHECK(defaults.username.empty());
     CHECK(defaults.password.empty());
+    CHECK_EQ(defaults.language, std::string("en"));
     CHECK_EQ(defaults.previewExtensions.size(), size_t{1});
     CHECK_EQ(defaults.previewExtensions[0], std::string(".txt"));
     CHECK_EQ(defaults.previewMaxBytes, 2LL * 1024 * 1024);
@@ -327,8 +328,18 @@ void TestSettingsStore() {
   CHECK(store.SetSetting("startUrl", "https://svn.apache.org/repos/asf/", error));
   CHECK(store.SetSetting("username", "alice", error));
   CHECK(store.SetSetting("password", "secret-pass", error));
+  CHECK(store.SetSetting("language", "ja", error));
   CHECK(store.SetSetting("previewExtensions", nlohmann::json::array({".TXT", "md", ".txt", "  "}), error));
   CHECK(store.SetSetting("previewMaxBytes", 102400, error));
+
+  {
+    std::string languageError;
+    CHECK(!store.SetSetting("language", "fr", languageError));
+    CHECK(!languageError.empty());
+    languageError.clear();
+    CHECK(!store.SetSetting("language", 1, languageError));
+    CHECK(!languageError.empty());
+  }
 
   {
     nlohmann::json presetsInput = nlohmann::json::array();
@@ -381,6 +392,7 @@ void TestSettingsStore() {
     CHECK_EQ(loaded.startUrl, std::string("https://svn.apache.org/repos/asf/"));
     CHECK_EQ(loaded.username, std::string("alice"));
     CHECK_EQ(loaded.password, std::string("secret-pass"));
+    CHECK_EQ(loaded.language, std::string("ja"));
     CHECK_EQ(loaded.previewExtensions.size(), size_t{2});
     if (loaded.previewExtensions.size() == 2) {
       CHECK_EQ(loaded.previewExtensions[0], std::string(".txt"));
@@ -408,6 +420,7 @@ void TestSettingsStore() {
     const auto loaded = reopened.Load();
     CHECK_EQ(loaded.username, std::string("alice"));
     CHECK_EQ(loaded.password, std::string("secret-pass"));
+    CHECK_EQ(loaded.language, std::string("ja"));
     CHECK_EQ(loaded.previewFilterPresets.size(), size_t{2});
     if (loaded.previewFilterPresets.size() == 2) {
       CHECK_EQ(loaded.previewFilterPresets[0].name, std::string("Error"));
@@ -434,6 +447,15 @@ void TestSettingsStore() {
 
   CHECK(reopened.SetSetting("password", "", error));
   CHECK(reopened.Load().password.empty());
+  {
+    std::string languageRawError;
+    CHECK(reopened.SetRaw("language", "fr", languageRawError));
+    CHECK_EQ(reopened.Load().language, std::string("en"));
+    CHECK(reopened.SetRaw("language", "en", languageRawError));
+    CHECK_EQ(reopened.Load().language, std::string("en"));
+    CHECK(reopened.SetSetting("language", "ja", error));
+    CHECK_EQ(reopened.Load().language, std::string("ja"));
+  }
   reopened.Close();
 
   fs::remove_all(baseDir, ec);

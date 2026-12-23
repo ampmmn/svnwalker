@@ -107,7 +107,7 @@ bool MainWindow::Create(HINSTANCE instance, int showCmd) {
   auto settings = std::make_unique<config::SettingsStore>();
   std::string openError;
   if (!settings->Open(config::SettingsStore::DefaultPath(), openError)) {
-    const std::wstring message = L"設定ファイルを開けません:\n" + util::Utf8ToWide(openError);
+    const std::wstring message = L"Failed to open the settings file:\n" + util::Utf8ToWide(openError);
     MessageBoxW(hwnd_, message.c_str(), L"svnwalker", MB_ICONWARNING | MB_OK);
   }
   settings_ = std::move(settings);
@@ -231,9 +231,9 @@ void MainWindow::ShowWebViewInitError(HRESULT result) {
   wchar_t details[64] = {};
   swprintf_s(details, L"0x%08X", static_cast<unsigned int>(result));
   const std::wstring message =
-      std::wstring(L"WebView2 の初期化に失敗しました。\n") +
-      L"Microsoft Edge WebView2 ランタイム (Evergreen) がインストールされているか確認してください。\n" +
-      L"詳細: " + details;
+      std::wstring(L"Failed to initialize WebView2.\n") +
+      L"Check that the Microsoft Edge WebView2 Runtime (Evergreen) is installed.\n" +
+      L"Details: " + details;
   MessageBoxW(hwnd_, message.c_str(), L"svnwalker", MB_ICONERROR | MB_OK);
   if (hwnd_ != nullptr) {
     PostMessageW(hwnd_, WM_CLOSE, 0, 0);

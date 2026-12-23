@@ -132,35 +132,35 @@ std::string FormatSystemError(DWORD code) {
     LocalFree(buffer);
   }
   if (message.empty()) {
-    message = "WinHTTP エラー " + std::to_string(code);
+    message = "WinHTTP error " + std::to_string(code);
   }
   return message;
 }
 
 RepoError MapWinHttpError(DWORD code, const CancelToken& cancel, const std::shared_ptr<HttpOp>& op) {
   if (cancel.IsCancelled() || op->IsAborted()) {
-    return RepoError::Make(ErrorCode::Cancelled, "リクエストがキャンセルされました");
+    return RepoError::Make(ErrorCode::Cancelled, "The request was cancelled");
   }
   switch (code) {
     case ERROR_WINHTTP_TIMEOUT:
-      return RepoError::Make(ErrorCode::Timeout, "通信がタイムアウトしました: " + FormatSystemError(code));
+      return RepoError::Make(ErrorCode::Timeout, "The connection timed out: " + FormatSystemError(code));
     case ERROR_WINHTTP_SECURE_FAILURE:
     case ERROR_WINHTTP_SECURE_CHANNEL_ERROR:
       return RepoError::Make(ErrorCode::Tls,
-                             "TLS 通信に失敗しました。サーバ証明書やプロトコルを確認してください: " +
+                             "TLS communication failed. Check the server certificate and protocol: " +
                                  FormatSystemError(code));
     case ERROR_WINHTTP_NAME_NOT_RESOLVED:
     case ERROR_WINHTTP_CANNOT_CONNECT:
     case ERROR_WINHTTP_CONNECTION_ERROR:
     case ERROR_WINHTTP_OPERATION_CANCELLED:
-      return RepoError::Make(ErrorCode::Network, "サーバに接続できません: " + FormatSystemError(code));
+      return RepoError::Make(ErrorCode::Network, "Cannot connect to the server: " + FormatSystemError(code));
     default:
-      return RepoError::Make(ErrorCode::Network, "通信エラー: " + FormatSystemError(code));
+      return RepoError::Make(ErrorCode::Network, "Communication error: " + FormatSystemError(code));
   }
 }
 
 RepoError CancelledError() {
-  return RepoError::Make(ErrorCode::Cancelled, "リクエストがキャンセルされました");
+  return RepoError::Make(ErrorCode::Cancelled, "The request was cancelled");
 }
 
 DWORD QueryStatusCode(HINTERNET request) {
@@ -228,11 +228,11 @@ HttpResult HttpSession::Send(const HttpRequest& request, CancelToken& cancel) {
   components.dwSchemeLength = static_cast<DWORD>(std::size(schemeBuffer));
 
   if (!WinHttpCrackUrl(wideUrl.c_str(), static_cast<DWORD>(wideUrl.size()), 0, &components)) {
-    return MakeTransportFailure(RepoError::Make(ErrorCode::InvalidUrl, "URL を解釈できません"));
+    return MakeTransportFailure(RepoError::Make(ErrorCode::InvalidUrl, "Failed to parse the URL"));
   }
   if (components.nScheme != INTERNET_SCHEME_HTTP && components.nScheme != INTERNET_SCHEME_HTTPS) {
     return MakeTransportFailure(
-        RepoError::Make(ErrorCode::InvalidUrl, "http:// または https:// の URL を指定してください"));
+        RepoError::Make(ErrorCode::InvalidUrl, "Specify an http:// or https:// URL"));
   }
 
   std::wstring host(hostBuffer, components.dwHostNameLength);

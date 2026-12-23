@@ -171,20 +171,20 @@ bool ParsePropfindXml(const char* data, size_t size, std::vector<DavEntry>& entr
   entries.clear();
   error.clear();
   if (data == nullptr || size == 0) {
-    error = "PROPFIND の応答が空です";
+    error = "PROPFIND response is empty";
     return false;
   }
 
   pugi::xml_document doc;
   const pugi::xml_parse_result parsed = doc.load_buffer(data, size, pugi::parse_default, pugi::encoding_auto);
   if (!parsed) {
-    error = std::string("PROPFIND の XML を解析できません: ") + parsed.description();
+    error = std::string("Failed to parse PROPFIND XML: ") + parsed.description();
     return false;
   }
 
   const pugi::xml_node root = doc.document_element();
   if (!root) {
-    error = "PROPFIND の XML にルート要素がありません";
+    error = "PROPFIND XML has no root element";
     return false;
   }
 
@@ -195,7 +195,7 @@ bool ParsePropfindXml(const char* data, size_t size, std::vector<DavEntry>& entr
     multistatus = FindFirstLocal(root, "multistatus");
   }
   if (!multistatus) {
-    error = "multistatus 要素が見つかりません";
+    error = "multistatus element was not found";
     return false;
   }
 

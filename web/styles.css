@@ -877,7 +877,8 @@ body.focus-preview .preview-line.current .gutter {
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   height: 32px;
   padding: 0 9px;
@@ -889,7 +890,8 @@ body.focus-preview .preview-line.current .gutter {
   font-size: 13px;
 }
 
-.field input:focus {
+.field input:focus,
+.field select:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.18);

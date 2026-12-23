@@ -64,7 +64,10 @@
     setExtensions: document.getElementById('set-extensions'),
     setMaxKb: document.getElementById('set-max-kb'),
     setMaxHint: document.getElementById('set-max-hint'),
+    setLanguage: document.getElementById('set-language'),
   };
+
+  const i18n = window.SvnwalkerI18n || null;
 
   // ---------- 状態 ----------
   const state = {
@@ -72,6 +75,7 @@
       startUrl: '',
       username: '',
       password: '',
+      language: 'en',
       previewExtensions: ['.txt'],
       previewMaxBytes: DEFAULT_MAX_BYTES,
       previewFilterPresets: [],
@@ -123,6 +127,24 @@
     dateCache: new Map(),
   };
 
+  function normalizeLanguage(language) {
+    if (i18n && typeof i18n.normalizeLanguage === 'function') {
+      return i18n.normalizeLanguage(language);
+    }
+    return language === 'ja' ? 'ja' : 'en';
+  }
+
+  function currentLanguage() {
+    return normalizeLanguage(state.settings && state.settings.language);
+  }
+
+  function t(key, params) {
+    if (i18n && typeof i18n.translate === 'function') {
+      return i18n.translate(currentLanguage(), key, params);
+    }
+    return key;
+  }
+
   // ---------- IPC ----------
   const webview = window.chrome && window.chrome.webview ? window.chrome.webview : null;
   let nextRequestId = 1;
@@ -167,7 +189,7 @@
       const pending = pendingRequests.get(message.id);
       pendingRequests.delete(message.id);
       if (message.error) {
-        const error = new Error(message.error.message || 'エラー');
+        const error = new Error(message.error.message || t('error.fallback'));
         error.code = message.error.code;
         pending.reject(error);
       } else {
@@ -378,6 +400,7 @@
       startUrl: typeof raw.startUrl === 'string' ? raw.startUrl : '',
       username: typeof raw.username === 'string' ? raw.username : '',
       password: typeof raw.password === 'string' ? raw.password : '',
+      language: normalizeLanguage(raw.language),
       previewExtensions: Array.isArray(raw.previewExtensions)
         ? raw.previewExtensions.filter((ext) => typeof ext === 'string')
         : ['.txt'],
@@ -388,13 +411,88 @@
     state.settings = next;
   }
 
+  function applyStaticTranslations() {
+    if (document.documentElement) {
+      document.documentElement.lang = currentLanguage();
+    }
+    if (typeof document.querySelectorAll !== 'function') {
+      return;
+    }
+    document.querySelectorAll('[data-i18n]').forEach((node) => {
+      const key = node.getAttribute('data-i18n');
+      if (key) {
+        node.textContent = t(key);
+      }
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach((node) => {
+      const key = node.getAttribute('data-i18n-html');
+      if (key) {
+        node.innerHTML = t(key);
+      }
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => {
+      const key = node.getAttribute('data-i18n-placeholder');
+      if (key) {
+        node.setAttribute('placeholder', t(key));
+      }
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach((node) => {
+      const key = node.getAttribute('data-i18n-title');
+      if (key) {
+        node.setAttribute('title', t(key));
+      }
+    });
+    document.querySelectorAll('[data-i18n-aria-label]').forEach((node) => {
+      const key = node.getAttribute('data-i18n-aria-label');
+      if (key) {
+        node.setAttribute('aria-label', t(key));
+      }
+    });
+  }
+
+  function refreshMaxHint() {
+    const raw = el.setMaxKb.value.trim();
+    if (/^\d+$/.test(raw)) {
+      const kb = Number(raw);
+      if (Number.isInteger(kb) && kb >= 1 && kb <= 65536) {
+        setMaxHint(t('settings.maxHint.default'), false);
+        return;
+      }
+    }
+    setMaxHint(t('settings.maxHint.invalid'), true);
+  }
+
+  function applyLanguage() {
+    applyStaticTranslations();
+    if (el.setLanguage) {
+      el.setLanguage.value = currentLanguage();
+    }
+    renderTree();
+    if (state.treeSearch.open) {
+      renderTreeSearchResults();
+    }
+    if (state.preview.open) {
+      renderPreview();
+    }
+    if (previewPresetMenuOpen()) {
+      renderPreviewPresetMenu();
+    }
+    if (state.modal === 'presets') {
+      renderPresetRows();
+    }
+    if (state.modal === 'settings') {
+      refreshMaxHint();
+    }
+  }
+
   function syncSettingsForm() {
     el.setStartUrl.value = state.settings.startUrl || '';
     el.setUsername.value = state.settings.username || '';
     el.setPassword.value = state.settings.password || '';
     el.setExtensions.value = (state.settings.previewExtensions || []).join(', ');
     el.setMaxKb.value = String(Math.max(1, Math.round((state.settings.previewMaxBytes || DEFAULT_MAX_BYTES) / 1024)));
-    setMaxHint('初期値は 2048 KB (2 MiB) です。超過分は先頭のみ表示します。', false);
+    el.setLanguage.value = currentLanguage();
+    setMaxHint(t('settings.maxHint.default'), false);
   }
 
   function setMaxHint(message, isError) {
@@ -410,7 +508,7 @@
         }
       })
       .catch((error) => {
-        showToast(`設定を保存できませんでした: ${error.message}`);
+        showToast(t('settings.saveFailed', { message: error.message }));
       });
   }
 
@@ -587,7 +685,7 @@
             renderTree();
             return;
           }
-          state.root.error = error.message || '読み込みに失敗しました';
+          state.root.error = error.message || t('tree.loadFailed');
           renderTree();
           refreshTreeSearchAfterLoad(url);
           focusTreeIfUnfocused();
@@ -602,7 +700,7 @@
             refreshTreeSearchAfterLoad(url);
             return;
           }
-          node.error = error.message || '読み込みに失敗しました';
+          node.error = error.message || t('tree.loadFailed');
           renderTree();
           refreshTreeSearchAfterLoad(url);
         }
@@ -718,15 +816,15 @@
 
   function updateTreeEmpty() {
     if (!state.rootUrl) {
-      showTreeEmpty('起点URLが未設定です', '右上の設定アイコン（または F10 / ga）から起点URLを設定してください。');
+      showTreeEmpty(t('tree.empty.noStartUrlTitle'), t('tree.empty.noStartUrlSub'));
       return;
     }
     if (state.root.loading && !state.root.loaded) {
-      showTreeEmpty('読み込み中…', state.rootUrl);
+      showTreeEmpty(t('tree.loading'), state.rootUrl);
       return;
     }
     if (state.root.error) {
-      showTreeEmpty('一覧を取得できませんでした', `${state.root.error}\nクリックで再試行します。`);
+      showTreeEmpty(t('tree.empty.loadFailedTitle'), t('tree.empty.loadFailedSub', { message: state.root.error }));
       return;
     }
     if (!state.root.loaded) {
@@ -734,7 +832,7 @@
       return;
     }
     if (state.rows.length === 0) {
-      showTreeEmpty('このフォルダは空です', '');
+      showTreeEmpty(t('tree.empty.folder'), '');
       return;
     }
     hideTreeEmpty();
@@ -791,8 +889,7 @@
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.style.paddingLeft = `${8 + row.depth * 16}px`;
-      cell.textContent =
-        row.status === 'loading' ? '読み込み中…' : '読み込みに失敗しました（クリックで再試行）';
+      cell.textContent = row.status === 'loading' ? t('tree.loading') : t('tree.status.loadErrorRetry');
       div.appendChild(cell);
       return div;
     }
@@ -1122,19 +1219,19 @@
       if (info.loading) {
         const status = document.createElement('div');
         status.className = 'tree-search-status';
-        status.textContent = '読み込み中…';
+        status.textContent = t('tree.loading');
         fragment.appendChild(status);
       } else if (info.error) {
         const status = document.createElement('div');
         status.className = 'tree-search-status';
-        status.textContent = '読み込みに失敗しました';
+        status.textContent = t('tree.loadFailed');
         fragment.appendChild(status);
       }
     }
     if (ts.results.length === 0 && (query.groups.length > 0 || ts.allLevels)) {
       const empty = document.createElement('div');
       empty.className = 'tree-search-empty';
-      empty.textContent = '一致する項目がありません';
+      empty.textContent = t('treeSearch.empty');
       fragment.appendChild(empty);
     }
     el.treeSearchResults.replaceChildren(fragment);
@@ -1330,39 +1427,39 @@
   // ---------- ブラウザ・コピー ----------
   function openInBrowser(url) {
     call('openExternal', { url }).catch((error) => {
-      showToast(`ブラウザを起動できません: ${error.message}`);
+      showToast(t('browser.launchFailed', { message: error.message }));
     });
   }
 
   function copySelectedUrl() {
     const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
     if (!node) {
-      showToast('コピーする項目が選択されていません');
+      showToast(t('copy.noItemSelected'));
       return;
     }
     call('copyText', { text: node.url })
-      .then(() => showToast('URLをコピーしました'))
-      .catch((error) => showToast(`コピーに失敗しました: ${error.message}`));
+      .then(() => showToast(t('copy.urlCopied')))
+      .catch((error) => showToast(t('copy.failed', { message: error.message })));
   }
 
   function showLogForUrl(url) {
     if (!url) {
-      showToast('ログを表示する項目が選択されていません');
+      showToast(t('log.noItemSelected'));
       return;
     }
     if (!state.tortoiseAvailable) {
-      showToast('TortoiseSVN が利用できません');
+      showToast(t('log.tortoiseUnavailable'));
       return;
     }
     call('showLog', { url }).catch((error) => {
-      showToast(`ログを表示できません: ${error.message}`);
+      showToast(t('log.showFailed', { message: error.message }));
     });
   }
 
   function showLogSelected() {
     const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
     if (!node) {
-      showToast('ログを表示する項目が選択されていません');
+      showToast(t('log.noItemSelected'));
       return;
     }
     showLogForUrl(node.url);
@@ -1416,13 +1513,13 @@
     el.contextMenu.replaceChildren();
     if (node.isDir) {
       const expanded = state.expanded.has(node.url);
-      addMenuItem(expanded ? '閉じる' : '展開', () => toggleFolder(node.url));
+      addMenuItem(expanded ? t('contextMenu.close') : t('contextMenu.expand'), () => toggleFolder(node.url));
     }
-    addMenuItem('ブラウザで開く', () => openInBrowser(node.url), 'o');
-    addMenuItem('ログを表示', () => showLogForUrl(node.url), 'Ctrl-L', {
+    addMenuItem(t('contextMenu.openInBrowser'), () => openInBrowser(node.url), 'o');
+    addMenuItem(t('contextMenu.showLog'), () => showLogForUrl(node.url), 'Ctrl-L', {
       disabled: !state.tortoiseAvailable,
     });
-    addMenuItem('URLのコピー', () => copySelectedUrl(), 'y');
+    addMenuItem(t('contextMenu.copyUrl'), () => copySelectedUrl(), 'y');
     el.contextMenu.classList.remove('hidden');
     const rect = el.contextMenu.getBoundingClientRect();
     const left = Math.min(x, window.innerWidth - rect.width - 6);
@@ -1521,7 +1618,7 @@
     if (presets.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'preset-menu-empty';
-      empty.textContent = 'プリセットがありません';
+      empty.textContent = t('preset.menuEmpty');
       el.previewPresetMenu.appendChild(empty);
       return;
     }
@@ -1629,8 +1726,9 @@
     el.previewTitle.textContent = preview.nodeName || '';
     el.previewTitle.title = preview.nodeName || '';
     if ((preview.status === 'ready' || preview.status === 'binary') && preview.truncated) {
-      el.previewNotice.textContent =
-        `ファイルサイズが上限（${formatBytes(state.settings.previewMaxBytes)}）を超えたため、先頭部分のみ表示しています。`;
+      el.previewNotice.textContent = t('preview.notice.truncated', {
+        size: formatBytes(state.settings.previewMaxBytes),
+      });
       el.previewNotice.classList.remove('hidden');
     } else {
       el.previewNotice.classList.add('hidden');
@@ -1653,35 +1751,38 @@
     updatePreviewChrome();
     const preview = state.preview;
     if (preview.status === 'loading') {
-      showPreviewEmpty('読み込み中…', preview.nodeName);
+      showPreviewEmpty(t('tree.loading'), preview.nodeName);
       return;
     }
     if (preview.status === 'folder') {
-      showPreviewEmpty('フォルダはプレビューできません', preview.nodeName);
+      showPreviewEmpty(t('preview.empty.folder'), preview.nodeName);
       return;
     }
     if (preview.status === 'unsupported') {
       showPreviewEmpty(
-        'プレビュー対象外の拡張子です',
-        `「${preview.nodeName}」はプレビュー対象外です。\n設定（F10）の「プレビュー対象拡張子」に追加すると表示できます。`
+        t('preview.empty.unsupportedTitle'),
+        t('preview.empty.unsupportedSub', { name: preview.nodeName })
       );
       return;
     }
     if (preview.status === 'binary') {
-      showPreviewEmpty('このファイルは表示できません', 'バイナリファイルと判定されました。');
+      showPreviewEmpty(t('preview.empty.binaryTitle'), t('preview.empty.binarySub'));
       return;
     }
     if (preview.status === 'error') {
-      showPreviewEmpty('プレビューを読み込めませんでした', preview.error);
+      showPreviewEmpty(t('preview.empty.loadFailed'), preview.error);
       return;
     }
     if (preview.status === 'empty') {
-      showPreviewEmpty('内容がありません', '');
+      showPreviewEmpty(t('preview.empty.noContent'), '');
       return;
     }
     if (preview.status === 'ready') {
       if (preview.filtered.length === 0) {
-        showPreviewEmpty('一致する行がありません', `キーワード: ${preview.filter.trim()}`);
+        showPreviewEmpty(
+          t('preview.empty.noMatchingLines'),
+          t('preview.empty.keywordSub', { keyword: preview.filter.trim() })
+        );
         return;
       }
       hidePreviewEmpty();
@@ -1786,14 +1887,14 @@
   function copyCurrentLine() {
     const preview = state.preview;
     if (preview.status !== 'ready' || preview.filtered.length === 0) {
-      showToast('コピーする行がありません');
+      showToast(t('preview.line.noLine'));
       return;
     }
     const originalIndex = preview.filtered[preview.cursor];
     const text = preview.lines[originalIndex] !== undefined ? preview.lines[originalIndex] : '';
     call('copyText', { text })
-      .then(() => showToast('行をコピーしました'))
-      .catch((error) => showToast(`コピーに失敗しました: ${error.message}`));
+      .then(() => showToast(t('preview.line.copied')))
+      .catch((error) => showToast(t('copy.failed', { message: error.message })));
   }
 
   function loadPreview(node) {
@@ -1856,7 +1957,7 @@
           return;
         }
         preview.status = 'error';
-        preview.error = error.message || '読み込みに失敗しました';
+        preview.error = error.message || t('tree.loadFailed');
         renderPreview();
       });
   }
@@ -2070,7 +2171,7 @@
     if (presets.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'preset-empty';
-      empty.textContent = 'プリセットはありません。「プリセットを追加」から作成できます。';
+      empty.textContent = t('preset.settingsEmpty');
       el.presetList.appendChild(empty);
       return;
     }
@@ -2082,30 +2183,30 @@
       const nameInput = document.createElement('input');
       nameInput.type = 'text';
       nameInput.className = 'preset-input preset-name';
-      nameInput.placeholder = '名前';
+      nameInput.placeholder = t('preset.namePlaceholder');
       nameInput.value = typeof preset.name === 'string' ? preset.name : '';
       nameInput.spellcheck = false;
       nameInput.autocomplete = 'off';
-      nameInput.setAttribute('aria-label', `${index + 1} 行目のプリセット名`);
+      nameInput.setAttribute('aria-label', t('preset.nameAria', { index: index + 1 }));
       nameInput.addEventListener('input', () => onPresetFieldInput(index, 'name', nameInput.value));
 
       const keywordInput = document.createElement('input');
       keywordInput.type = 'text';
       keywordInput.className = 'preset-input preset-keyword';
-      keywordInput.placeholder = 'キーワード';
+      keywordInput.placeholder = t('preset.keywordPlaceholder');
       keywordInput.value = typeof preset.keyword === 'string' ? preset.keyword : '';
       keywordInput.spellcheck = false;
       keywordInput.autocomplete = 'off';
-      keywordInput.setAttribute('aria-label', `${index + 1} 行目のプリセットキーワード`);
+      keywordInput.setAttribute('aria-label', t('preset.keywordAria', { index: index + 1 }));
       keywordInput.addEventListener('input', () => onPresetFieldInput(index, 'keyword', keywordInput.value));
 
-      const label = nameInput.value || `プリセット ${index + 1}`;
+      const label = nameInput.value || t('preset.defaultName', { index: index + 1 });
       const upButton = document.createElement('button');
       upButton.type = 'button';
       upButton.className = 'preset-move preset-up';
       upButton.textContent = '↑';
-      upButton.title = '上へ移動';
-      upButton.setAttribute('aria-label', `${label}を上へ移動`);
+      upButton.title = t('preset.moveUpTitle');
+      upButton.setAttribute('aria-label', t('preset.moveUpAria', { label }));
       upButton.disabled = index === 0;
       upButton.addEventListener('click', () => movePreset(index, -1));
 
@@ -2113,8 +2214,8 @@
       downButton.type = 'button';
       downButton.className = 'preset-move preset-down';
       downButton.textContent = '↓';
-      downButton.title = '下へ移動';
-      downButton.setAttribute('aria-label', `${label}を下へ移動`);
+      downButton.title = t('preset.moveDownTitle');
+      downButton.setAttribute('aria-label', t('preset.moveDownAria', { label }));
       downButton.disabled = index === presets.length - 1;
       downButton.addEventListener('click', () => movePreset(index, 1));
 
@@ -2122,8 +2223,8 @@
       removeButton.type = 'button';
       removeButton.className = 'preset-remove';
       removeButton.textContent = '×';
-      removeButton.title = '削除';
-      removeButton.setAttribute('aria-label', `${label}を削除`);
+      removeButton.title = t('preset.removeTitle');
+      removeButton.setAttribute('aria-label', t('preset.removeAria', { label }));
       removeButton.addEventListener('click', () => removePreset(index));
 
       row.appendChild(nameInput);
@@ -2775,6 +2876,12 @@
     el.helpClose.addEventListener('click', closeModal);
     el.presetClose.addEventListener('click', closeModal);
     el.presetAdd.addEventListener('click', addPreset);
+    el.setLanguage.addEventListener('change', () => {
+      const language = normalizeLanguage(el.setLanguage.value);
+      state.settings.language = language;
+      applyLanguage();
+      saveSetting('language', language, false);
+    });
     el.setStartUrl.addEventListener('input', () => {
       state.settings.startUrl = el.setStartUrl.value;
       saveSetting('startUrl', el.setStartUrl.value, true);
@@ -2801,15 +2908,15 @@
     el.setMaxKb.addEventListener('input', () => {
       const raw = el.setMaxKb.value.trim();
       if (!/^\d+$/.test(raw)) {
-        setMaxHint('1〜65536 の整数で入力してください。', true);
+        setMaxHint(t('settings.maxHint.invalid'), true);
         return;
       }
       const kb = Number(raw);
       if (!Number.isInteger(kb) || kb < 1 || kb > 65536) {
-        setMaxHint('1〜65536 の整数で入力してください。', true);
+        setMaxHint(t('settings.maxHint.invalid'), true);
         return;
       }
-      setMaxHint('初期値は 2048 KB (2 MiB) です。超過分は先頭のみ表示します。', false);
+      setMaxHint(t('settings.maxHint.default'), false);
       state.settings.previewMaxBytes = kb * 1024;
       saveSetting('previewMaxBytes', state.settings.previewMaxBytes, false);
       schedulePreviewReload();
@@ -2867,13 +2974,15 @@
   // ---------- 初期化 ----------
   async function init() {
     bindEvents();
+    applyStaticTranslations();
     if (!webview) {
-      showTreeEmpty('WebView2 に接続できません', 'WebView2 ブリッジが利用できません。');
+      showTreeEmpty(t('init.noWebViewTitle'), t('init.noWebViewSub'));
       return;
     }
     try {
       const rawSettings = await call('getSettings', {});
       mergeSettings(rawSettings || {});
+      applyStaticTranslations();
       syncSettingsForm();
       try {
         const availability = await call('getTortoiseProcAvailability', {});
@@ -2889,7 +2998,7 @@
         focusTree();
       }
     } catch (error) {
-      showTreeEmpty('設定の読み込みに失敗しました', error.message || String(error));
+      showTreeEmpty(t('init.settingsLoadFailedTitle'), error.message || String(error));
     }
   }
 

@@ -21,6 +21,7 @@ struct AppSettings {
   std::string startUrl;
   std::string username;
   std::string password;
+  std::string language = "en";
   std::vector<std::string> previewExtensions{".txt"};
   long long previewMaxBytes = 2LL * 1024 * 1024;
   std::vector<PreviewFilterPreset> previewFilterPresets;

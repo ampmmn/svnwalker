@@ -24,7 +24,7 @@ add_compile_definitions(
 
 # ---- Web フロントエンド資産の埋め込み ----
 set(WEB_DIR "${CMAKE_SOURCE_DIR}/web")
-set(WEB_FILES index.html styles.css app.js)
+set(WEB_FILES index.html styles.css i18n.js app.js)
 set(GEN_DIR "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${GEN_DIR}")
 

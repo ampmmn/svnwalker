@@ -178,11 +178,11 @@ bool IsHttpUrl(const std::string& url) {
 bool NormalizeDirectoryUrl(const std::string& url, std::string& normalized, std::string& error) {
   ParsedUrl parsed;
   if (!ParseUrl(url, parsed)) {
-    error = "URL の形式が不正です";
+    error = "Invalid URL format";
     return false;
   }
   if (parsed.scheme != "http" && parsed.scheme != "https") {
-    error = "http:// または https:// で始まる URL を指定してください";
+    error = "Specify a URL starting with http:// or https://";
     return false;
   }
   std::string path = parsed.path.empty() ? "/" : parsed.path;
@@ -203,11 +203,11 @@ bool NormalizeDirectoryUrl(const std::string& url, std::string& normalized, std:
 bool NormalizeFileUrl(const std::string& url, std::string& normalized, std::string& error) {
   ParsedUrl parsed;
   if (!ParseUrl(url, parsed)) {
-    error = "URL の形式が不正です";
+    error = "Invalid URL format";
     return false;
   }
   if (parsed.scheme != "http" && parsed.scheme != "https") {
-    error = "http:// または https:// で始まる URL を指定してください";
+    error = "Specify a URL starting with http:// or https://";
     return false;
   }
   normalized = parsed.scheme + "://" + parsed.authority + EncodeUnsafeChars(parsed.path);

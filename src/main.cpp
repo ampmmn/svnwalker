@@ -65,8 +65,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCmd) {
   ScopedHandle singleInstanceMutex(mutexHandle);
   if (mutexHandle != nullptr && mutexError == ERROR_ALREADY_EXISTS) {
     if (!ActivateExistingInstance()) {
-      MessageBoxW(nullptr, L"svnwalker は既に起動していますが、ウインドウをアクティブにできませんでした。", L"svnwalker",
-                  MB_ICONWARNING | MB_OK);
+      MessageBoxW(nullptr, L"svnwalker is already running, but its window could not be activated.",
+                  L"svnwalker", MB_ICONWARNING | MB_OK);
     }
     return 0;
   }
@@ -76,7 +76,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCmd) {
   {
     svnwalker::app::MainWindow window;
     if (!window.Create(instance, showCmd)) {
-      MessageBoxW(nullptr, L"ウィンドウの作成に失敗しました", L"svnwalker", MB_ICONERROR | MB_OK);
+      MessageBoxW(nullptr, L"Failed to create the window", L"svnwalker", MB_ICONERROR | MB_OK);
       if (SUCCEEDED(comResult)) {
         CoUninitialize();
       }

@@ -237,16 +237,15 @@ test('コンテキストメニューのブラウザで開くのショートカ�
 });
 
 test('ヘルプと仕様書にクリック操作の説明が記載されている', () => {
-  assert.match(
-    INDEX_SOURCE,
-    /<div>クリック<\/div><div>フォルダは展開 \/ 閉じるのトグル、ファイルは選択<\/div>/
-  );
-  assert.match(INDEX_SOURCE, /<div>ダブルクリック<\/div><div>ファイルはブラウザで開く<\/div>/);
+  assert.match(INDEX_SOURCE, /data-i18n="help\.tree\.clickShortcut"/);
+  assert.match(INDEX_SOURCE, /data-i18n="help\.tree\.click"/);
+  assert.match(INDEX_SOURCE, /data-i18n="help\.tree\.dblclickShortcut"/);
+  assert.match(INDEX_SOURCE, /data-i18n="help\.tree\.dblclick"/);
   assert.match(SPEC_SOURCE, /項目を左クリック : フォルダの場合は選択して展開\/閉じるのトグル、ファイルの場合は選択のみ/);
   assert.match(SPEC_SOURCE, /ファイルを左ダブルクリック : ブラウザで開く/);
 });
 
 test('ヘルプと仕様書にoキーの説明が記載されている', () => {
-  assert.match(INDEX_SOURCE, /<div><kbd>o<\/kbd><\/div><div>フォルダ\/ファイルをブラウザで開く<\/div>/);
+  assert.match(INDEX_SOURCE, /data-i18n="help\.tree\.open"/);
   assert.match(SPEC_SOURCE, /`o` : フォルダ\/ファイルにかかわらず選択した項目をブラウザで開く/);
 });

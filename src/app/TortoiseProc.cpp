@@ -38,11 +38,11 @@ bool BuildLogCommandLine(const std::wstring& exePath, const std::string& url, st
   commandLine.clear();
   error.clear();
   if (exePath.empty() || exePath.find(L'"') != std::wstring::npos) {
-    error = "TortoiseProc.exe のパスが不正です";
+    error = "Invalid TortoiseProc.exe path";
     return false;
   }
   if (!urlutil::IsHttpUrl(url) || ContainsUnsafeUrlCharacter(url)) {
-    error = "http:// または https:// の URL のみログを表示できます";
+    error = "Only http:// or https:// URLs can show logs";
     return false;
   }
   const std::wstring wideUrl = util::Utf8ToWide(url);
@@ -53,7 +53,7 @@ bool BuildLogCommandLine(const std::wstring& exePath, const std::string& url, st
 bool LaunchLogWithExecutable(const std::wstring& exePath, const std::string& url, std::string& error) {
   error.clear();
   if (!IsTortoiseProcAvailable(exePath)) {
-    error = "TortoiseProc.exe が見つかりません";
+    error = "TortoiseProc.exe was not found";
     return false;
   }
   std::wstring commandLine;
@@ -68,7 +68,7 @@ bool LaunchLogWithExecutable(const std::wstring& exePath, const std::string& url
                                       nullptr, nullptr, &startupInfo, &processInfo);
   if (!created) {
     const DWORD lastError = GetLastError();
-    error = "TortoiseProc.exe を起動できませんでした (エラーコード: " + std::to_string(lastError) + ")";
+    error = "Failed to launch TortoiseProc.exe (error code: " + std::to_string(lastError) + ")";
     return false;
   }
   CloseHandle(processInfo.hThread);

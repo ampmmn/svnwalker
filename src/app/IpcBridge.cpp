@@ -24,6 +24,7 @@ json SettingsToJson(const config::AppSettings& settings) {
   result["startUrl"] = settings.startUrl;
   result["username"] = settings.username;
   result["password"] = settings.password;
+  result["language"] = settings.language;
   result["previewExtensions"] = settings.previewExtensions;
   result["previewMaxBytes"] = settings.previewMaxBytes;
   json presets = json::array();
@@ -194,12 +195,12 @@ void IpcBridge::HandleMessage(const std::string& text) {
 
     if (method == "updateSetting") {
       if (!params.contains("key") || !params["key"].is_string() || !params.contains("value")) {
-        RespondError(id, "invalid_params", "key と value を指定してください");
+        RespondError(id, "invalid_params", "key and value must be specified");
         return;
       }
       std::string error;
       if (!store_ || !store_->SetSetting(params["key"].get<std::string>(), params["value"], error)) {
-        RespondError(id, "invalid_params", error.empty() ? "設定を保存できません" : error);
+        RespondError(id, "invalid_params", error.empty() ? "Failed to save setting" : error);
         return;
       }
       Respond(id, json::object());
@@ -216,11 +217,11 @@ void IpcBridge::HandleMessage(const std::string& text) {
     if (method == "showLog") {
       const std::string url = params.value("url", std::string());
       if (!urlutil::IsHttpUrl(url)) {
-        RespondError(id, "invalid_params", "http:// または https:// の URL のみログを表示できます");
+        RespondError(id, "invalid_params", "Only http:// or https:// URLs can show logs");
         return;
       }
       if (!tortoise::IsTortoiseProcAvailable(tortoise::kDefaultTortoiseProcPath)) {
-        RespondError(id, "tortoise_unavailable", "TortoiseSVN が利用できません");
+        RespondError(id, "tortoise_unavailable", "TortoiseSVN is not available");
         return;
       }
       std::string error;
@@ -235,13 +236,13 @@ void IpcBridge::HandleMessage(const std::string& text) {
     if (method == "openExternal") {
       const std::string url = params.value("url", std::string());
       if (!urlutil::IsHttpUrl(url)) {
-        RespondError(id, "invalid_params", "http:// または https:// の URL のみ開けます");
+        RespondError(id, "invalid_params", "Only http:// or https:// URLs can be opened");
         return;
       }
       const std::wstring wide = util::Utf8ToWide(url);
       const HINSTANCE result = ShellExecuteW(hwnd_, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       if (reinterpret_cast<INT_PTR>(result) <= 32) {
-        RespondError(id, "shell_error", "ブラウザを起動できませんでした");
+        RespondError(id, "shell_error", "Failed to launch the browser");
         return;
       }
       Respond(id, json::object());
@@ -251,7 +252,7 @@ void IpcBridge::HandleMessage(const std::string& text) {
     if (method == "copyText") {
       const std::string value = params.value("text", std::string());
       if (!SetClipboardText(hwnd_, value)) {
-        RespondError(id, "clipboard_error", "クリップボードにコピーできませんでした");
+        RespondError(id, "clipboard_error", "Failed to copy to the clipboard");
         return;
       }
       Respond(id, json::object());
@@ -287,16 +288,16 @@ void IpcBridge::HandleMessage(const std::string& text) {
       return;
     }
 
-    RespondError(id, "unknown_method", "未対応のメソッドです: " + method);
+    RespondError(id, "unknown_method", "Unsupported method: " + method);
   } catch (const json::exception& error) {
-    RespondError(id, "invalid_params", std::string("リクエストを解釈できません: ") + error.what());
+    RespondError(id, "invalid_params", std::string("Failed to parse request: ") + error.what());
   }
 }
 
 void IpcBridge::StartListDirectory(const json& id, const json& params) {
   const std::string url = params.value("url", std::string());
   if (url.empty()) {
-    RespondError(id, "invalid_params", "URL が指定されていません");
+    RespondError(id, "invalid_params", "URL is not specified");
     return;
   }
   const config::AppSettings settings = store_ ? store_->Load() : config::AppSettings{};
@@ -305,7 +306,7 @@ void IpcBridge::StartListDirectory(const json& id, const json& params) {
   {
     std::lock_guard<std::mutex> lock(activeMutex_);
     if (shutdown_) {
-      RespondError(id, "cancelled", "終了処理中のためキャンセルされました");
+      RespondError(id, "cancelled", "Cancelled because the application is shutting down");
       return;
     }
     active_[key] = token;
@@ -332,7 +333,7 @@ void IpcBridge::StartListDirectory(const json& id, const json& params) {
 void IpcBridge::StartReadFile(const json& id, const json& params) {
   const std::string url = params.value("url", std::string());
   if (url.empty()) {
-    RespondError(id, "invalid_params", "URL が指定されていません");
+    RespondError(id, "invalid_params", "URL is not specified");
     return;
   }
   const config::AppSettings settings = store_ ? store_->Load() : config::AppSettings{};
@@ -342,7 +343,7 @@ void IpcBridge::StartReadFile(const json& id, const json& params) {
   {
     std::lock_guard<std::mutex> lock(activeMutex_);
     if (shutdown_) {
-      RespondError(id, "cancelled", "終了処理中のためキャンセルされました");
+      RespondError(id, "cancelled", "Cancelled because the application is shutting down");
       return;
     }
     active_[key] = token;
