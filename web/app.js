@@ -5,6 +5,7 @@
   const ROW_H = 26;
   const LINE_H = 20;
   const OVERSCAN = 6;
+  const SCROLL_OFFSET_ROWS = 5;
   const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
   const G_TIMEOUT_MS = 700;
 
@@ -481,6 +482,10 @@
           node.error = null;
           renderTree();
           refreshTreeSearchAfterLoad(url);
+          if (state.selectedUrl && (state.selectedUrl === url || state.selectedUrl.startsWith(url))) {
+            scrollSelectedIntoView();
+            renderTreeWindow();
+          }
         }
       })
       .catch((error) => {
@@ -528,6 +533,10 @@
       if (!wasExpanded) {
         renderTree();
       }
+    }
+    if (state.selectedUrl === url) {
+      scrollSelectedIntoView();
+      renderTreeWindow();
     }
   }
 
@@ -777,6 +786,24 @@
     return -1;
   }
 
+  function calculateScrollTop(itemTop, itemHeight, scrollTop, viewHeight, contentHeight) {
+    if (viewHeight <= 0) {
+      return scrollTop;
+    }
+    const margin = Math.min(
+      SCROLL_OFFSET_ROWS,
+      Math.max(0, Math.floor((viewHeight - itemHeight) / (2 * itemHeight)))
+    ) * itemHeight;
+    let next = scrollTop;
+    if (itemTop < scrollTop + margin) {
+      next = itemTop - margin;
+    } else if (itemTop + itemHeight > scrollTop + viewHeight - margin) {
+      next = itemTop + itemHeight + margin - viewHeight;
+    }
+    const maxScroll = Math.max(0, contentHeight - viewHeight);
+    return Math.max(0, Math.min(maxScroll, next));
+  }
+
   function scrollSelectedIntoView() {
     if (!state.selectedUrl) {
       return;
@@ -786,13 +813,9 @@
       return;
     }
     const viewport = el.treeViewport;
-    const top = index * ROW_H;
     const viewHeight = viewport.clientHeight || 0;
-    if (top < viewport.scrollTop) {
-      viewport.scrollTop = top;
-    } else if (top + ROW_H > viewport.scrollTop + viewHeight) {
-      viewport.scrollTop = top + ROW_H - viewHeight;
-    }
+    const contentHeight = state.rows.length * ROW_H;
+    viewport.scrollTop = calculateScrollTop(index * ROW_H, ROW_H, viewport.scrollTop, viewHeight, contentHeight);
   }
 
   function setSelection(url, options = {}) {
@@ -1026,13 +1049,15 @@
       return;
     }
     const viewport = el.treeSearchResults;
-    const top = ts.selectedIndex * ROW_H;
     const viewHeight = viewport.clientHeight || 0;
-    if (top < viewport.scrollTop) {
-      viewport.scrollTop = top;
-    } else if (top + ROW_H > viewport.scrollTop + viewHeight) {
-      viewport.scrollTop = top + ROW_H - viewHeight;
-    }
+    const contentHeight = Math.max(viewport.scrollHeight || 0, ts.results.length * ROW_H);
+    viewport.scrollTop = calculateScrollTop(
+      ts.selectedIndex * ROW_H,
+      ROW_H,
+      viewport.scrollTop,
+      viewHeight,
+      contentHeight
+    );
   }
 
   function openTreeSearch() {
@@ -1505,13 +1530,15 @@
       return;
     }
     const viewport = el.previewViewport;
-    const top = preview.cursor * LINE_H;
     const viewHeight = viewport.clientHeight || 0;
-    if (top < viewport.scrollTop) {
-      viewport.scrollTop = top;
-    } else if (top + LINE_H > viewport.scrollTop + viewHeight) {
-      viewport.scrollTop = top + LINE_H - viewHeight;
-    }
+    const contentHeight = preview.filtered.length * LINE_H;
+    viewport.scrollTop = calculateScrollTop(
+      preview.cursor * LINE_H,
+      LINE_H,
+      viewport.scrollTop,
+      viewHeight,
+      contentHeight
+    );
   }
 
   function movePreviewBy(delta) {
