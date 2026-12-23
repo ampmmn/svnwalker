@@ -53,19 +53,24 @@ function openExternalRequests(harness) {
   return harness.requests.filter((request) => request.method === 'openExternal');
 }
 
-function dispatchKey(harness, key) {
-  harness.document.dispatchEvent({
-    type: 'keydown',
-    key,
-    target: harness.document.activeElement,
-    ctrlKey: false,
-    altKey: false,
-    metaKey: false,
-    shiftKey: false,
-    isComposing: false,
-    preventDefault() {},
-    stopPropagation() {},
-  });
+function dispatchKey(harness, key, options) {
+  const event = Object.assign(
+    {
+      type: 'keydown',
+      key,
+      target: harness.document.activeElement,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      shiftKey: false,
+      isComposing: false,
+      preventDefault() {},
+      stopPropagation() {},
+    },
+    options || {}
+  );
+  harness.document.dispatchEvent(event);
+  return event;
 }
 
 async function startWithTree(options) {
@@ -163,6 +168,74 @@ test('ツリー検索欄の表示中でもフォルダをクリックして展�
   assert.equal(findRow(harness, FOLDER.url).getAttribute('aria-expanded'), 'false');
 });
 
+test('フォルダを選択してoキーを押すと展開せずブラウザで開く', async () => {
+  const harness = await startWithTree();
+
+  assert.equal(selectedTreeUrl(harness), FOLDER.url);
+  dispatchKey(harness, 'o');
+  await harness.flush();
+
+  const requests = openExternalRequests(harness);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].params, { url: FOLDER.url });
+  assert.equal(findRow(harness, FOLDER.url).getAttribute('aria-expanded'), 'false');
+  assert.equal(
+    harness.requests.filter((request) => request.method === 'listDirectory').length,
+    1
+  );
+});
+
+test('ファイルを選択してoキーを押すとブラウザで開く', async () => {
+  const harness = await startWithTree();
+
+  dispatchKey(harness, 'ArrowDown');
+  assert.equal(selectedTreeUrl(harness), FILE.url);
+  dispatchKey(harness, 'o');
+  await harness.flush();
+
+  const requests = openExternalRequests(harness);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].params, { url: FILE.url });
+});
+
+test('プレビューにフォーカスがあるときoキーはブラウザで開かない', async () => {
+  const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: [FOLDER, FILE] });
+
+  dispatchKey(harness, 'ArrowDown');
+  dispatchKey(harness, 'p');
+  await harness.waitForPending('readFile');
+  await harness.respondTo('readFile', {
+    result: { content: 'line1\n', encoding: 'utf-8', truncated: false, size: 6 },
+  });
+  dispatchKey(harness, 'w', { ctrlKey: true });
+  dispatchKey(harness, 'l');
+  assert.equal(harness.document.activeElement, harness.getElement('preview-viewport'));
+
+  dispatchKey(harness, 'o');
+  await harness.flush();
+
+  assert.equal(openExternalRequests(harness).length, 0);
+});
+
+test('コンテキストメニューのブラウザで開くのショートカット表示がoになる', async () => {
+  const harness = await startWithTree();
+
+  dispatchElementEvent(harness.getElement('tree-viewport'), 'contextmenu', {
+    target: findRow(harness, FILE.url),
+    clientX: 20,
+    clientY: 30,
+  });
+  const items = harness.getElement('context-menu').children.map((button) => ({
+    label: button.children[0] ? button.children[0].textContent : '',
+    shortcut: button.children[1] ? button.children[1].textContent : '',
+  }));
+  const openItem = items.find((item) => item.label === 'ブラウザで開く');
+  assert.ok(openItem);
+  assert.equal(openItem.shortcut, 'o');
+});
+
 test('ヘルプと仕様書にクリック操作の説明が記載されている', () => {
   assert.match(
     INDEX_SOURCE,
@@ -171,4 +244,9 @@ test('ヘルプと仕様書にクリック操作の説明が記載されてい�
   assert.match(INDEX_SOURCE, /<div>ダブルクリック<\/div><div>ファイルはブラウザで開く<\/div>/);
   assert.match(SPEC_SOURCE, /項目を左クリック : フォルダの場合は選択して展開\/閉じるのトグル、ファイルの場合は選択のみ/);
   assert.match(SPEC_SOURCE, /ファイルを左ダブルクリック : ブラウザで開く/);
+});
+
+test('ヘルプと仕様書にoキーの説明が記載されている', () => {
+  assert.match(INDEX_SOURCE, /<div><kbd>o<\/kbd><\/div><div>フォルダ\/ファイルをブラウザで開く<\/div>/);
+  assert.match(SPEC_SOURCE, /`o` : フォルダ\/ファイルにかかわらず選択した項目をブラウザで開く/);
 });

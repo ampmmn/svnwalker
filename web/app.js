@@ -894,6 +894,14 @@
     }
   }
 
+  function openSelectedInBrowser() {
+    const node = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
+    if (!node) {
+      return;
+    }
+    openInBrowser(node.url);
+  }
+
   // ---------- ツリー検索 ----------
   function isTreeSearchFocusTarget(target) {
     return target === el.treeSearchInput || target === el.treeSearchResults || target === el.treeSearchAll;
@@ -1321,7 +1329,7 @@
       const expanded = state.expanded.has(node.url);
       addMenuItem(expanded ? '閉じる' : '展開', () => toggleFolder(node.url));
     }
-    addMenuItem('ブラウザで開く', () => openInBrowser(node.url), 'Enter');
+    addMenuItem('ブラウザで開く', () => openInBrowser(node.url), 'o');
     addMenuItem('ログを表示', () => showLogForUrl(node.url), 'Ctrl-L', {
       disabled: !state.tortoiseAvailable,
     });
@@ -2114,6 +2122,10 @@
       case 'Enter':
         event.preventDefault();
         treeActivateSelected();
+        break;
+      case 'o':
+        event.preventDefault();
+        openSelectedInBrowser();
         break;
       case '/':
         event.preventDefault();
