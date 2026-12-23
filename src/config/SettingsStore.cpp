@@ -56,6 +56,21 @@ std::vector<std::string> NormalizeExtensions(const std::vector<std::string>& inp
   return result;
 }
 
+// 名前とキーワードが両方入力されたプリセットだけを順序を保って残す
+std::vector<PreviewFilterPreset> NormalizePresets(const std::vector<PreviewFilterPreset>& input) {
+  std::vector<PreviewFilterPreset> result;
+  for (const PreviewFilterPreset& raw : input) {
+    PreviewFilterPreset preset;
+    preset.name = TrimAscii(raw.name);
+    preset.keyword = TrimAscii(raw.keyword);
+    if (preset.name.empty() || preset.keyword.empty()) {
+      continue;
+    }
+    result.push_back(std::move(preset));
+  }
+  return result;
+}
+
 bool EncryptPassword(const std::string& plain, std::string& base64Out, std::string& error) {
   if (plain.empty()) {
     base64Out.clear();
@@ -268,6 +283,24 @@ AppSettings SettingsStore::Load() {
       // 壊れた値は既定値のままにする
     }
   }
+  if (const auto presetsRaw = GetRaw("preview_filter_presets")) {
+    try {
+      const nlohmann::json parsed = nlohmann::json::parse(*presetsRaw);
+      if (parsed.is_array()) {
+        std::vector<PreviewFilterPreset> values;
+        for (const auto& item : parsed) {
+          if (!item.is_object() || !item.contains("name") || !item.contains("keyword") ||
+              !item["name"].is_string() || !item["keyword"].is_string()) {
+            continue;
+          }
+          values.push_back({item["name"].get<std::string>(), item["keyword"].get<std::string>()});
+        }
+        settings.previewFilterPresets = NormalizePresets(values);
+      }
+    } catch (const nlohmann::json::exception&) {
+      // 壊れた値は既定値のままにする
+    }
+  }
   return settings;
 }
 
@@ -333,6 +366,31 @@ bool SettingsStore::SetSetting(const std::string& key, const nlohmann::json& val
     }
     bytes = std::clamp<long long>(bytes, kMinPreviewBytes, kMaxPreviewBytes);
     return SetRaw("preview_max_bytes", std::to_string(bytes), error);
+  }
+
+  if (key == "previewFilterPresets") {
+    if (!value.is_array()) {
+      error = "previewFilterPresets はオブジェクトの配列で指定してください";
+      return false;
+    }
+    std::vector<PreviewFilterPreset> values;
+    for (const auto& item : value) {
+      if (!item.is_object() || !item.contains("name") || !item.contains("keyword") ||
+          !item["name"].is_string() || !item["keyword"].is_string()) {
+        error = "previewFilterPresets の各要素は name と keyword の文字列を持つオブジェクトで指定してください";
+        return false;
+      }
+      values.push_back({item["name"].get<std::string>(), item["keyword"].get<std::string>()});
+    }
+    const std::vector<PreviewFilterPreset> normalized = NormalizePresets(values);
+    nlohmann::json array = nlohmann::json::array();
+    for (const PreviewFilterPreset& preset : normalized) {
+      nlohmann::json item;
+      item["name"] = preset.name;
+      item["keyword"] = preset.keyword;
+      array.push_back(std::move(item));
+    }
+    return SetRaw("preview_filter_presets", array.dump(), error);
   }
 
   error = "不明な設定キーです: " + key;

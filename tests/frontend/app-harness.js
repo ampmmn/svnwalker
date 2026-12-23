@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   password: '',
   previewExtensions: ['.txt'],
   previewMaxBytes: 2 * 1024 * 1024,
+  previewFilterPresets: [],
 };
 
 // index.html に定義された要素のID・タグ・初期クラスを読み取る

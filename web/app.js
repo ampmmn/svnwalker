@@ -37,6 +37,9 @@
     previewPane: document.getElementById('preview-pane'),
     previewFilter: document.getElementById('preview-filter'),
     previewFilterClear: document.getElementById('preview-filter-clear'),
+    previewPresetToggle: document.getElementById('preview-preset-toggle'),
+    previewPresetSettingsBtn: document.getElementById('preview-preset-settings-btn'),
+    previewPresetMenu: document.getElementById('preview-preset-menu'),
     previewTitle: document.getElementById('preview-title'),
     previewNotice: document.getElementById('preview-notice'),
     previewViewport: document.getElementById('preview-viewport'),
@@ -51,6 +54,10 @@
     settingsClose: document.getElementById('settings-close'),
     helpModal: document.getElementById('help-modal'),
     helpClose: document.getElementById('help-close'),
+    presetModal: document.getElementById('preset-modal'),
+    presetClose: document.getElementById('preset-close'),
+    presetList: document.getElementById('preset-list'),
+    presetAdd: document.getElementById('preset-add'),
     setStartUrl: document.getElementById('set-start-url'),
     setUsername: document.getElementById('set-username'),
     setPassword: document.getElementById('set-password'),
@@ -67,6 +74,7 @@
       password: '',
       previewExtensions: ['.txt'],
       previewMaxBytes: DEFAULT_MAX_BYTES,
+      previewFilterPresets: [],
     },
     treeGeneration: 0,
     rootUrl: '',
@@ -102,6 +110,10 @@
     },
     splitRatio: 0.5,
     modal: null,
+    previewPresetMenu: {
+      open: false,
+      activeIndex: -1,
+    },
     focusedBeforeModal: null,
     lastFocusTarget: null,
     tortoiseAvailable: false,
@@ -235,6 +247,26 @@
     return result;
   }
 
+  // 名前とキーワードが両方入力されたプリセットだけを順序を保って抽出する
+  function normalizePreviewPresets(list) {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const result = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') {
+        continue;
+      }
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      const keyword = typeof item.keyword === 'string' ? item.keyword.trim() : '';
+      if (!name || !keyword) {
+        continue;
+      }
+      result.push({ name, keyword });
+    }
+    return result;
+  }
+
   function isPreviewTarget(node) {
     if (!node || node.isDir) {
       return false;
@@ -351,6 +383,7 @@
         : ['.txt'],
       previewMaxBytes:
         typeof raw.previewMaxBytes === 'number' && raw.previewMaxBytes > 0 ? raw.previewMaxBytes : DEFAULT_MAX_BYTES,
+      previewFilterPresets: normalizePreviewPresets(raw.previewFilterPresets),
     };
     state.settings = next;
   }
@@ -451,6 +484,7 @@
     state.rows = [];
     closeTreeSearch(false);
     hideContextMenu();
+    closePreviewPresetMenu(false);
 
     cancelPreviewRequest();
     resetPreviewData(false);
@@ -1377,6 +1411,7 @@
   }
 
   function showContextMenu(node, x, y) {
+    closePreviewPresetMenu(false);
     state.contextNodeUrl = node.url;
     el.contextMenu.replaceChildren();
     if (node.isDir) {
@@ -1459,14 +1494,134 @@
     preview.cursor = 0;
   }
 
-  function clearPreviewFilter() {
-    state.preview.filter = '';
-    el.previewFilter.value = '';
-    el.previewFilterClear.classList.add('hidden');
+  function setPreviewFilterValue(value) {
+    const next = String(value === undefined || value === null ? '' : value);
+    state.preview.filter = next;
+    el.previewFilter.value = next;
+    el.previewFilterClear.classList.toggle('hidden', next.length === 0);
     applyPreviewFilter();
     el.previewViewport.scrollTop = 0;
     el.previewViewport.scrollLeft = 0;
     renderPreview();
+  }
+
+  function clearPreviewFilter() {
+    closePreviewPresetMenu(false);
+    setPreviewFilterValue('');
+  }
+
+  // ---------- フィルタープリセット ----------
+  function previewPresetMenuOpen() {
+    return state.previewPresetMenu.open;
+  }
+
+  function renderPreviewPresetMenu() {
+    const presets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    el.previewPresetMenu.replaceChildren();
+    if (presets.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'preset-menu-empty';
+      empty.textContent = 'プリセットがありません';
+      el.previewPresetMenu.appendChild(empty);
+      return;
+    }
+    presets.forEach((preset, index) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'preset-menu-item';
+      if (index === state.previewPresetMenu.activeIndex) {
+        item.classList.add('active');
+      }
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', index === state.previewPresetMenu.activeIndex ? 'true' : 'false');
+      item.dataset.index = String(index);
+      item.title = `${preset.name}: ${preset.keyword}`;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'preset-menu-name';
+      nameSpan.textContent = preset.name;
+      const keywordSpan = document.createElement('span');
+      keywordSpan.className = 'preset-menu-keyword';
+      keywordSpan.textContent = preset.keyword;
+      item.appendChild(nameSpan);
+      item.appendChild(keywordSpan);
+      el.previewPresetMenu.appendChild(item);
+    });
+  }
+
+  function positionPreviewPresetMenu() {
+    const rect = el.previewPresetToggle.getBoundingClientRect();
+    const menuRect = el.previewPresetMenu.getBoundingClientRect();
+    const left = Math.max(4, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 6));
+    const top = Math.min(rect.bottom + 2, window.innerHeight - menuRect.height - 6);
+    el.previewPresetMenu.style.left = `${left}px`;
+    el.previewPresetMenu.style.top = `${Math.max(4, top)}px`;
+  }
+
+  function openPreviewPresetMenu() {
+    hideContextMenu();
+    const presets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    const current = state.preview.filter.trim();
+    let activeIndex = presets.findIndex((preset) => preset.keyword === current);
+    if (activeIndex < 0) {
+      activeIndex = presets.length > 0 ? 0 : -1;
+    }
+    state.previewPresetMenu.open = true;
+    state.previewPresetMenu.activeIndex = activeIndex;
+    renderPreviewPresetMenu();
+    el.previewPresetMenu.classList.remove('hidden');
+    el.previewPresetToggle.setAttribute('aria-expanded', 'true');
+    positionPreviewPresetMenu();
+  }
+
+  function closePreviewPresetMenu(focusFilter) {
+    if (!state.previewPresetMenu.open) {
+      return;
+    }
+    state.previewPresetMenu.open = false;
+    state.previewPresetMenu.activeIndex = -1;
+    el.previewPresetMenu.classList.add('hidden');
+    el.previewPresetToggle.setAttribute('aria-expanded', 'false');
+    if (focusFilter) {
+      el.previewFilter.focus();
+    }
+  }
+
+  function movePreviewPresetMenu(delta) {
+    const presets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    if (presets.length === 0) {
+      return;
+    }
+    let index = state.previewPresetMenu.activeIndex;
+    if (!Number.isInteger(index) || index < 0) {
+      index = delta > 0 ? -1 : 0;
+    }
+    index = Math.max(0, Math.min(presets.length - 1, index + delta));
+    state.previewPresetMenu.activeIndex = index;
+    renderPreviewPresetMenu();
+    const item = el.previewPresetMenu.children[index];
+    if (item && typeof item.scrollIntoView === 'function') {
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function applyPreviewPreset(preset) {
+    setPreviewFilterValue(preset.keyword);
+    el.previewFilter.focus();
+  }
+
+  function selectPreviewPreset(index) {
+    const presets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    if (!Number.isInteger(index) || index < 0 || index >= presets.length) {
+      closePreviewPresetMenu(false);
+      return;
+    }
+    const preset = presets[index];
+    closePreviewPresetMenu(false);
+    applyPreviewPreset(preset);
+  }
+
+  function commitPreviewPresetMenu() {
+    selectPreviewPreset(state.previewPresetMenu.activeIndex);
   }
 
   function updatePreviewChrome() {
@@ -1771,6 +1926,7 @@
       state.preview.nodeUrl = null;
     }
     hideContextMenu();
+    closePreviewPresetMenu(false);
     el.previewPane.classList.add('hidden');
     el.splitter.classList.add('hidden');
     el.treePane.style.flex = '';
@@ -1793,7 +1949,13 @@
     if (target === el.treeViewport || isTreeSearchFocusTarget(target)) {
       return 'tree';
     }
-    if (state.preview.open && (target === el.previewViewport || target === el.previewFilter)) {
+    if (
+      state.preview.open &&
+      (target === el.previewViewport ||
+        target === el.previewFilter ||
+        target === el.previewPresetToggle ||
+        target === el.previewPresetSettingsBtn)
+    ) {
       return 'preview';
     }
     return null;
@@ -1820,7 +1982,12 @@
     if (target === el.treeSearchInput || target === el.treeSearchResults || target === el.treeSearchAll) {
       return state.treeSearch.open;
     }
-    if (target === el.previewViewport || target === el.previewFilter) {
+    if (
+      target === el.previewViewport ||
+      target === el.previewFilter ||
+      target === el.previewPresetToggle ||
+      target === el.previewPresetSettingsBtn
+    ) {
       return state.preview.open;
     }
     return false;
@@ -1864,11 +2031,198 @@
     return state.preview.open && active !== null && (active === el.previewViewport || el.previewViewport.contains(active));
   }
 
+  function presetRowElements(index) {
+    const rows = Array.from(el.presetList.children).filter(
+      (node) => node && node.classList && node.classList.contains('preset-row')
+    );
+    return rows[index] || null;
+  }
+
+  function focusPresetRow(index, kind) {
+    const row = presetRowElements(index);
+    if (!row) {
+      return;
+    }
+    const children = Array.from(row.children);
+    let target = children[0];
+    if (kind === 'keyword') {
+      target = children[1];
+    } else if (kind === 'up') {
+      target = children[2];
+    } else if (kind === 'down') {
+      target = children[3];
+    } else if (kind === 'remove') {
+      target = children[4];
+    }
+    if (target && typeof target.focus === 'function') {
+      target.focus();
+    }
+  }
+
+  function savePreviewPresets() {
+    const presets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    saveSetting('previewFilterPresets', presets, false);
+  }
+
+  function renderPresetRows() {
+    const presets = Array.isArray(state.settings.previewFilterPresets) ? state.settings.previewFilterPresets : [];
+    el.presetList.replaceChildren();
+    if (presets.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'preset-empty';
+      empty.textContent = 'プリセットはありません。「プリセットを追加」から作成できます。';
+      el.presetList.appendChild(empty);
+      return;
+    }
+    presets.forEach((preset, index) => {
+      const row = document.createElement('div');
+      row.className = 'preset-row';
+      row.dataset.index = String(index);
+
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.className = 'preset-input preset-name';
+      nameInput.placeholder = '名前';
+      nameInput.value = typeof preset.name === 'string' ? preset.name : '';
+      nameInput.spellcheck = false;
+      nameInput.autocomplete = 'off';
+      nameInput.setAttribute('aria-label', `${index + 1} 行目のプリセット名`);
+      nameInput.addEventListener('input', () => onPresetFieldInput(index, 'name', nameInput.value));
+
+      const keywordInput = document.createElement('input');
+      keywordInput.type = 'text';
+      keywordInput.className = 'preset-input preset-keyword';
+      keywordInput.placeholder = 'キーワード';
+      keywordInput.value = typeof preset.keyword === 'string' ? preset.keyword : '';
+      keywordInput.spellcheck = false;
+      keywordInput.autocomplete = 'off';
+      keywordInput.setAttribute('aria-label', `${index + 1} 行目のプリセットキーワード`);
+      keywordInput.addEventListener('input', () => onPresetFieldInput(index, 'keyword', keywordInput.value));
+
+      const label = nameInput.value || `プリセット ${index + 1}`;
+      const upButton = document.createElement('button');
+      upButton.type = 'button';
+      upButton.className = 'preset-move preset-up';
+      upButton.textContent = '↑';
+      upButton.title = '上へ移動';
+      upButton.setAttribute('aria-label', `${label}を上へ移動`);
+      upButton.disabled = index === 0;
+      upButton.addEventListener('click', () => movePreset(index, -1));
+
+      const downButton = document.createElement('button');
+      downButton.type = 'button';
+      downButton.className = 'preset-move preset-down';
+      downButton.textContent = '↓';
+      downButton.title = '下へ移動';
+      downButton.setAttribute('aria-label', `${label}を下へ移動`);
+      downButton.disabled = index === presets.length - 1;
+      downButton.addEventListener('click', () => movePreset(index, 1));
+
+      const removeButton = document.createElement('button');
+      removeButton.type = 'button';
+      removeButton.className = 'preset-remove';
+      removeButton.textContent = '×';
+      removeButton.title = '削除';
+      removeButton.setAttribute('aria-label', `${label}を削除`);
+      removeButton.addEventListener('click', () => removePreset(index));
+
+      row.appendChild(nameInput);
+      row.appendChild(keywordInput);
+      row.appendChild(upButton);
+      row.appendChild(downButton);
+      row.appendChild(removeButton);
+      el.presetList.appendChild(row);
+    });
+  }
+
+  function onPresetFieldInput(index, field, value) {
+    const presets = state.settings.previewFilterPresets;
+    if (!Array.isArray(presets) || !presets[index]) {
+      return;
+    }
+    presets[index][field] = value;
+    savePreviewPresets();
+  }
+
+  function addPreset() {
+    if (!Array.isArray(state.settings.previewFilterPresets)) {
+      state.settings.previewFilterPresets = [];
+    }
+    state.settings.previewFilterPresets.push({ name: '', keyword: '' });
+    renderPresetRows();
+    focusPresetRow(state.settings.previewFilterPresets.length - 1, 'name');
+  }
+
+  function movePreset(index, delta) {
+    const presets = state.settings.previewFilterPresets;
+    if (!Array.isArray(presets)) {
+      return;
+    }
+    const target = index + delta;
+    if (index < 0 || index >= presets.length || target < 0 || target >= presets.length) {
+      return;
+    }
+    const moved = presets[index];
+    presets[index] = presets[target];
+    presets[target] = moved;
+    savePreviewPresets();
+    renderPresetRows();
+    const row = presetRowElements(target);
+    if (!row) {
+      return;
+    }
+    const children = Array.from(row.children);
+    const upButton = children[2];
+    const downButton = children[3];
+    const preferred = delta < 0 ? upButton : downButton;
+    const fallback = delta < 0 ? downButton : upButton;
+    const focusTarget =
+      preferred && !preferred.disabled ? preferred : fallback && !fallback.disabled ? fallback : children[0];
+    if (focusTarget && typeof focusTarget.focus === 'function') {
+      focusTarget.focus();
+    }
+  }
+
+  function removePreset(index) {
+    const presets = state.settings.previewFilterPresets;
+    if (!Array.isArray(presets) || index < 0 || index >= presets.length) {
+      return;
+    }
+    presets.splice(index, 1);
+    savePreviewPresets();
+    renderPresetRows();
+    if (presets.length === 0) {
+      el.presetAdd.focus();
+    } else {
+      focusPresetRow(Math.min(index, presets.length - 1), 'name');
+    }
+  }
+
+  function openPresetModal() {
+    hideContextMenu();
+    closePreviewPresetMenu(false);
+    state.focusedBeforeModal = document.activeElement;
+    el.settingsModal.classList.add('hidden');
+    el.helpModal.classList.add('hidden');
+    el.presetModal.classList.remove('hidden');
+    el.modalOverlay.classList.remove('hidden');
+    state.modal = 'presets';
+    renderPresetRows();
+    const presets = state.settings.previewFilterPresets;
+    if (Array.isArray(presets) && presets.length > 0) {
+      focusPresetRow(0, 'name');
+    } else {
+      el.presetAdd.focus();
+    }
+  }
+
   function openSettingsModal() {
     hideContextMenu();
+    closePreviewPresetMenu(false);
     state.focusedBeforeModal = document.activeElement;
     syncSettingsForm();
     el.helpModal.classList.add('hidden');
+    el.presetModal.classList.add('hidden');
     el.settingsModal.classList.remove('hidden');
     el.modalOverlay.classList.remove('hidden');
     state.modal = 'settings';
@@ -1877,8 +2231,10 @@
 
   function openHelpModal() {
     hideContextMenu();
+    closePreviewPresetMenu(false);
     state.focusedBeforeModal = document.activeElement;
     el.settingsModal.classList.add('hidden');
+    el.presetModal.classList.add('hidden');
     el.helpModal.classList.remove('hidden');
     el.modalOverlay.classList.remove('hidden');
     state.modal = 'help';
@@ -1889,12 +2245,18 @@
     if (state.modal === null) {
       return;
     }
+    const closingModal = state.modal;
     const target = state.focusedBeforeModal;
     state.focusedBeforeModal = null;
     state.modal = null;
     el.modalOverlay.classList.add('hidden');
     el.settingsModal.classList.add('hidden');
     el.helpModal.classList.add('hidden');
+    el.presetModal.classList.add('hidden');
+    if (closingModal === 'presets') {
+      // 未入力のプリセット行は保存対象外なので、閉じる際に取り除く
+      state.settings.previewFilterPresets = normalizePreviewPresets(state.settings.previewFilterPresets);
+    }
     if (
       target &&
       target !== document.body &&
@@ -1921,6 +2283,29 @@
         closeModal();
       }
       return;
+    }
+
+    if (previewPresetMenuOpen()) {
+      if (!event.isComposing && key === 'ArrowDown') {
+        event.preventDefault();
+        movePreviewPresetMenu(1);
+        return;
+      }
+      if (!event.isComposing && key === 'ArrowUp') {
+        event.preventDefault();
+        movePreviewPresetMenu(-1);
+        return;
+      }
+      if (key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        commitPreviewPresetMenu();
+        return;
+      }
+      if (key === 'Escape') {
+        event.preventDefault();
+        closePreviewPresetMenu(true);
+        return;
+      }
     }
 
     if (contextMenuOpen()) {
@@ -2328,17 +2713,40 @@
     });
 
     el.previewFilter.addEventListener('input', () => {
-      state.preview.filter = el.previewFilter.value;
-      el.previewFilterClear.classList.toggle('hidden', el.previewFilter.value.length === 0);
-      applyPreviewFilter();
-      el.previewViewport.scrollTop = 0;
-      el.previewViewport.scrollLeft = 0;
-      renderPreview();
+      closePreviewPresetMenu(false);
+      setPreviewFilterValue(el.previewFilter.value);
     });
     el.previewFilterClear.addEventListener('click', () => {
       clearPreviewFilter();
       el.previewFilter.focus();
     });
+    el.previewPresetToggle.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+    el.previewPresetToggle.addEventListener('click', () => {
+      if (previewPresetMenuOpen()) {
+        closePreviewPresetMenu(true);
+        return;
+      }
+      if (!state.preview.open) {
+        return;
+      }
+      openPreviewPresetMenu();
+      el.previewFilter.focus();
+    });
+    el.previewPresetMenu.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
+    el.previewPresetMenu.addEventListener('click', (event) => {
+      const item = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('.preset-menu-item')
+        : null;
+      if (!item) {
+        return;
+      }
+      selectPreviewPreset(Number(item.dataset.index));
+    });
+    el.previewPresetSettingsBtn.addEventListener('click', () => openPresetModal());
 
     // スプリッタのドラッグ
     el.splitter.addEventListener('mousedown', (event) => {
@@ -2365,6 +2773,8 @@
     // 設定モーダル
     el.settingsClose.addEventListener('click', closeModal);
     el.helpClose.addEventListener('click', closeModal);
+    el.presetClose.addEventListener('click', closeModal);
+    el.presetAdd.addEventListener('click', addPreset);
     el.setStartUrl.addEventListener('input', () => {
       state.settings.startUrl = el.setStartUrl.value;
       saveSetting('startUrl', el.setStartUrl.value, true);
@@ -2405,15 +2815,28 @@
       schedulePreviewReload();
     });
 
-    // コンテキストメニューを閉じる
+    // コンテキストメニューとプリセットのドロップダウンを閉じる
     document.addEventListener('mousedown', (event) => {
       if (contextMenuOpen() && !el.contextMenu.contains(event.target)) {
         hideContextMenu();
       }
+      if (
+        previewPresetMenuOpen() &&
+        !el.previewPresetMenu.contains(event.target) &&
+        !el.previewPresetToggle.contains(event.target)
+      ) {
+        closePreviewPresetMenu(false);
+      }
     }, true);
-    window.addEventListener('blur', hideContextMenu);
+    window.addEventListener('blur', () => {
+      hideContextMenu();
+      closePreviewPresetMenu(false);
+    });
     window.addEventListener('focus', restoreFocusOnWindowFocus);
-    window.addEventListener('resize', hideContextMenu);
+    window.addEventListener('resize', () => {
+      hideContextMenu();
+      closePreviewPresetMenu(false);
+    });
     window.addEventListener('resize', scheduleRenderTreeWindow);
 
     document.addEventListener('keydown', onKeyDown);

@@ -321,6 +321,7 @@ void TestSettingsStore() {
     CHECK_EQ(defaults.previewExtensions.size(), size_t{1});
     CHECK_EQ(defaults.previewExtensions[0], std::string(".txt"));
     CHECK_EQ(defaults.previewMaxBytes, 2LL * 1024 * 1024);
+    CHECK(defaults.previewFilterPresets.empty());
   }
 
   CHECK(store.SetSetting("startUrl", "https://svn.apache.org/repos/asf/", error));
@@ -328,6 +329,45 @@ void TestSettingsStore() {
   CHECK(store.SetSetting("password", "secret-pass", error));
   CHECK(store.SetSetting("previewExtensions", nlohmann::json::array({".TXT", "md", ".txt", "  "}), error));
   CHECK(store.SetSetting("previewMaxBytes", 102400, error));
+
+  {
+    nlohmann::json presetsInput = nlohmann::json::array();
+    presetsInput.push_back({{"name", "  Error  "}, {"keyword", " error "}});
+    presetsInput.push_back({{"name", ""}, {"keyword", "skip-empty-name"}});
+    presetsInput.push_back({{"name", "skip-empty-keyword"}, {"keyword", "   "}});
+    presetsInput.push_back({{"name", "Failure"}, {"keyword", "warn | error"}});
+    CHECK(store.SetSetting("previewFilterPresets", presetsInput, error));
+
+    const auto savedPresets = store.GetRaw("preview_filter_presets");
+    CHECK(savedPresets.has_value());
+    if (savedPresets) {
+      const nlohmann::json savedJson = nlohmann::json::parse(*savedPresets);
+      CHECK(savedJson.is_array());
+      CHECK_EQ(savedJson.size(), size_t{2});
+      if (savedJson.size() == 2) {
+        CHECK_EQ(savedJson[0]["name"].get<std::string>(), std::string("Error"));
+        CHECK_EQ(savedJson[0]["keyword"].get<std::string>(), std::string("error"));
+        CHECK_EQ(savedJson[1]["name"].get<std::string>(), std::string("Failure"));
+        CHECK_EQ(savedJson[1]["keyword"].get<std::string>(), std::string("warn | error"));
+      }
+    }
+  }
+
+  {
+    std::string presetsError;
+    CHECK(!store.SetSetting("previewFilterPresets", nlohmann::json("not-array"), presetsError));
+    CHECK(!presetsError.empty());
+    presetsError.clear();
+    nlohmann::json missingKeyword = nlohmann::json::array();
+    missingKeyword.push_back({{"name", "only-name"}});
+    CHECK(!store.SetSetting("previewFilterPresets", missingKeyword, presetsError));
+    CHECK(!presetsError.empty());
+    presetsError.clear();
+    nlohmann::json wrongType = nlohmann::json::array();
+    wrongType.push_back({{"name", 1}, {"keyword", "kw"}});
+    CHECK(!store.SetSetting("previewFilterPresets", wrongType, presetsError));
+    CHECK(!presetsError.empty());
+  }
 
   const auto encrypted = store.GetRaw("password_enc");
   CHECK(encrypted.has_value());
@@ -347,6 +387,13 @@ void TestSettingsStore() {
       CHECK_EQ(loaded.previewExtensions[1], std::string(".md"));
     }
     CHECK_EQ(loaded.previewMaxBytes, 102400LL);
+    CHECK_EQ(loaded.previewFilterPresets.size(), size_t{2});
+    if (loaded.previewFilterPresets.size() == 2) {
+      CHECK_EQ(loaded.previewFilterPresets[0].name, std::string("Error"));
+      CHECK_EQ(loaded.previewFilterPresets[0].keyword, std::string("error"));
+      CHECK_EQ(loaded.previewFilterPresets[1].name, std::string("Failure"));
+      CHECK_EQ(loaded.previewFilterPresets[1].keyword, std::string("warn | error"));
+    }
   }
 
   std::string unknownError;
@@ -361,7 +408,30 @@ void TestSettingsStore() {
     const auto loaded = reopened.Load();
     CHECK_EQ(loaded.username, std::string("alice"));
     CHECK_EQ(loaded.password, std::string("secret-pass"));
+    CHECK_EQ(loaded.previewFilterPresets.size(), size_t{2});
+    if (loaded.previewFilterPresets.size() == 2) {
+      CHECK_EQ(loaded.previewFilterPresets[0].name, std::string("Error"));
+      CHECK_EQ(loaded.previewFilterPresets[1].keyword, std::string("warn | error"));
+    }
   }
+
+  {
+    std::string rawError;
+    CHECK(reopened.SetRaw("preview_filter_presets", "not-json", rawError));
+    CHECK(reopened.Load().previewFilterPresets.empty());
+    CHECK(reopened.SetRaw("preview_filter_presets", R"({"name":"x","keyword":"y"})", rawError));
+    CHECK(reopened.Load().previewFilterPresets.empty());
+    // 壊れた要素は読み飛ばし、有効な要素だけを読み込む
+    CHECK(reopened.SetRaw("preview_filter_presets",
+                          R"([{"name":"ok","keyword":"kw"},{"name":""},{"name":"n","keyword":2}])", rawError));
+    const auto partial = reopened.Load().previewFilterPresets;
+    CHECK_EQ(partial.size(), size_t{1});
+    if (partial.size() == 1) {
+      CHECK_EQ(partial[0].name, std::string("ok"));
+      CHECK_EQ(partial[0].keyword, std::string("kw"));
+    }
+  }
+
   CHECK(reopened.SetSetting("password", "", error));
   CHECK(reopened.Load().password.empty());
   reopened.Close();

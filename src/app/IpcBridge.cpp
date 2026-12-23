@@ -26,6 +26,14 @@ json SettingsToJson(const config::AppSettings& settings) {
   result["password"] = settings.password;
   result["previewExtensions"] = settings.previewExtensions;
   result["previewMaxBytes"] = settings.previewMaxBytes;
+  json presets = json::array();
+  for (const config::PreviewFilterPreset& preset : settings.previewFilterPresets) {
+    json item;
+    item["name"] = preset.name;
+    item["keyword"] = preset.keyword;
+    presets.push_back(std::move(item));
+  }
+  result["previewFilterPresets"] = std::move(presets);
   return result;
 }
 

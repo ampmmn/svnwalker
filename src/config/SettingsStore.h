@@ -12,12 +12,18 @@ struct sqlite3;
 
 namespace svnwalker::config {
 
+struct PreviewFilterPreset {
+  std::string name;
+  std::string keyword;
+};
+
 struct AppSettings {
   std::string startUrl;
   std::string username;
   std::string password;
   std::vector<std::string> previewExtensions{".txt"};
   long long previewMaxBytes = 2LL * 1024 * 1024;
+  std::vector<PreviewFilterPreset> previewFilterPresets;
 };
 
 // SQLite の key-value テーブルで設定を保持する。
