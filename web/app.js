@@ -244,31 +244,85 @@
     return extensions.some((ext) => typeof ext === 'string' && ext.length > 1 && lower.endsWith(ext.toLowerCase()));
   }
 
-  function appendHighlighted(container, text, keyword) {
-    const lowerKey = (keyword || '').toLowerCase();
-    if (!lowerKey) {
-      container.textContent = text;
+  // 半角スペース区切りをAND、バー区切りをORとしてキーワード条件を解析する
+  function parseKeywordQuery(raw) {
+    const normalized = String(raw || '').trim().toLowerCase();
+    if (!normalized) {
+      return { groups: [], terms: [] };
+    }
+    const groups = [];
+    for (const orPart of normalized.split('|')) {
+      const terms = orPart.split(' ').filter((term) => term.length > 0);
+      if (terms.length > 0) {
+        groups.push(terms);
+      }
+    }
+    const terms = [];
+    const seen = new Set();
+    for (const group of groups) {
+      for (const term of group) {
+        if (!seen.has(term)) {
+          seen.add(term);
+          terms.push(term);
+        }
+      }
+    }
+    return { groups, terms };
+  }
+
+  function matchesKeywordQuery(text, query) {
+    if (!query || query.groups.length === 0) {
+      return true;
+    }
+    const lowerText = String(text || '').toLowerCase();
+    return query.groups.some((terms) => terms.every((term) => lowerText.includes(term)));
+  }
+
+  function appendHighlighted(container, text, terms) {
+    const source = String(text);
+    const lowerText = source.toLowerCase();
+    const termList = Array.isArray(terms) ? terms : [terms];
+    const ranges = [];
+    for (const rawTerm of termList) {
+      const term = String(rawTerm || '').toLowerCase();
+      if (!term) {
+        continue;
+      }
+      let pos = 0;
+      let found = lowerText.indexOf(term, pos);
+      while (found !== -1) {
+        ranges.push({ start: found, end: found + term.length });
+        pos = found + term.length;
+        found = lowerText.indexOf(term, pos);
+      }
+    }
+    if (ranges.length === 0) {
+      container.textContent = source;
       return;
     }
-    const lowerText = String(text).toLowerCase();
+    ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [ranges[0]];
+    for (let i = 1; i < ranges.length; i += 1) {
+      const range = ranges[i];
+      const last = merged[merged.length - 1];
+      if (range.start < last.end) {
+        last.end = Math.max(last.end, range.end);
+      } else {
+        merged.push(range);
+      }
+    }
     let pos = 0;
-    let found = lowerText.indexOf(lowerKey, pos);
-    if (found === -1) {
-      container.textContent = text;
-      return;
-    }
-    while (found !== -1) {
-      if (found > pos) {
-        container.appendChild(document.createTextNode(text.slice(pos, found)));
+    for (const range of merged) {
+      if (range.start > pos) {
+        container.appendChild(document.createTextNode(source.slice(pos, range.start)));
       }
       const mark = document.createElement('mark');
-      mark.textContent = text.slice(found, found + keyword.length);
+      mark.textContent = source.slice(range.start, range.end);
       container.appendChild(mark);
-      pos = found + keyword.length;
-      found = lowerText.indexOf(lowerKey, pos);
+      pos = range.end;
     }
-    if (pos < text.length) {
-      container.appendChild(document.createTextNode(text.slice(pos)));
+    if (pos < source.length) {
+      container.appendChild(document.createTextNode(source.slice(pos)));
     }
   }
 
@@ -945,10 +999,10 @@
 
   function computeTreeSearchResults() {
     const ts = state.treeSearch;
-    const keyword = ts.query.trim().toLowerCase();
+    const query = parseKeywordQuery(ts.query);
     const results = [];
     if (!ts.allLevels) {
-      if (!keyword || '..'.includes(keyword)) {
+      if (matchesKeywordQuery('..', query)) {
         results.push({ type: 'parent' });
       }
       const info = treeSearchDirInfo(ts.currentDirUrl);
@@ -957,7 +1011,7 @@
         if (!node) {
           continue;
         }
-        if (keyword && !node.name.toLowerCase().includes(keyword)) {
+        if (!matchesKeywordQuery(node.name, query)) {
           continue;
         }
         results.push({ type: 'node', node, displayText: node.name });
@@ -966,7 +1020,7 @@
     }
     const nodes = [];
     for (const node of state.nodes.values()) {
-      if (keyword && !node.name.toLowerCase().includes(keyword)) {
+      if (!matchesKeywordQuery(node.name, query)) {
         continue;
       }
       nodes.push(node);
@@ -997,7 +1051,7 @@
 
   function renderTreeSearchResults() {
     const ts = state.treeSearch;
-    const keyword = ts.query.trim();
+    const query = parseKeywordQuery(ts.query);
     const fragment = document.createDocumentFragment();
     for (let i = 0; i < ts.results.length; i += 1) {
       const item = ts.results[i];
@@ -1014,7 +1068,7 @@
         row.dataset.action = 'parent';
         const parentName = document.createElement('span');
         parentName.className = 'tree-search-name';
-        appendHighlighted(parentName, '..', keyword);
+        appendHighlighted(parentName, '..', query.terms);
         row.appendChild(parentName);
       } else {
         row.dataset.url = item.node.url;
@@ -1024,7 +1078,7 @@
         row.appendChild(icon);
         const nameSpan = document.createElement('span');
         nameSpan.className = 'tree-search-name';
-        appendHighlighted(nameSpan, item.displayText, keyword);
+        appendHighlighted(nameSpan, item.displayText, query.terms);
         row.appendChild(nameSpan);
       }
       fragment.appendChild(row);
@@ -1043,7 +1097,7 @@
         fragment.appendChild(status);
       }
     }
-    if (ts.results.length === 0 && (keyword.length > 0 || ts.allLevels)) {
+    if (ts.results.length === 0 && (query.groups.length > 0 || ts.allLevels)) {
       const empty = document.createElement('div');
       empty.className = 'tree-search-empty';
       empty.textContent = '一致する項目がありません';
@@ -1388,15 +1442,15 @@
 
   function applyPreviewFilter() {
     const preview = state.preview;
-    const keyword = preview.filter.trim().toLowerCase();
+    const query = parseKeywordQuery(preview.filter);
     const indices = [];
-    if (!keyword) {
+    if (query.groups.length === 0) {
       for (let i = 0; i < preview.lines.length; i += 1) {
         indices.push(i);
       }
     } else {
       for (let i = 0; i < preview.lines.length; i += 1) {
-        if (preview.lines[i].toLowerCase().includes(keyword)) {
+        if (matchesKeywordQuery(preview.lines[i], query)) {
           indices.push(i);
         }
       }
@@ -1498,7 +1552,7 @@
     const viewHeight = viewport.clientHeight || 600;
     const start = Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN);
     const end = Math.min(total, Math.ceil((scrollTop + viewHeight) / LINE_H) + OVERSCAN);
-    const keyword = preview.filter.trim();
+    const query = parseKeywordQuery(preview.filter);
     const fragment = document.createDocumentFragment();
 
     const topSpacer = document.createElement('div');
@@ -1519,7 +1573,7 @@
       gutter.textContent = String(originalIndex + 1);
       const textSpan = document.createElement('span');
       textSpan.className = 'line-text';
-      appendHighlighted(textSpan, preview.lines[originalIndex], keyword);
+      appendHighlighted(textSpan, preview.lines[originalIndex], query.terms);
       row.appendChild(gutter);
       row.appendChild(textSpan);
       fragment.appendChild(row);
