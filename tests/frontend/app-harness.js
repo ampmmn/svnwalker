@@ -184,11 +184,32 @@ function createAppHarness(options) {
     return pendingRequests.findIndex((entry) => entry.request.method === method);
   }
 
+  function dispatchWindowEvent(type, eventInit) {
+    const event = Object.assign(
+      {
+        type,
+        target: windowObject,
+        currentTarget: windowObject,
+        preventDefault() {},
+        stopPropagation() {},
+      },
+      eventInit || {}
+    );
+    const list = windowListeners.get(type);
+    if (list) {
+      for (const listener of list.slice()) {
+        listener(event);
+      }
+    }
+    return event;
+  }
+
   return {
     document,
     window: windowObject,
     pending: pendingRequests,
     requests,
+    dispatchWindowEvent,
     getElement(id) {
       return document.getElementById(id);
     },

@@ -1,3 +1,4 @@
+#include "app/ActivationFocusGate.h"
 #include "app/NavigationFocusGate.h"
 #include "app/TortoiseProc.h"
 #include "config/SettingsStore.h"
@@ -51,6 +52,25 @@ void TestNavigationFocusGate() {
   CHECK(gate.focused());
   CHECK(!gate.ShouldFocus());
   CHECK(!gate.ShouldFocus());
+}
+
+void TestActivationFocusGate() {
+  svnwalker::app::ActivationFocusGate gate;
+  CHECK(!gate.active());
+  CHECK(!gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_INACTIVE));
+  CHECK(gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_ACTIVE));
+  CHECK(gate.active());
+  CHECK(!gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_ACTIVE));
+  CHECK(!gate.ShouldRestoreOnActivate(WM_SETFOCUS, 0));
+  CHECK(!gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_CLICKACTIVE));
+  CHECK(!gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_INACTIVE));
+  CHECK(!gate.active());
+  CHECK(gate.ShouldRestoreOnActivate(WM_SETFOCUS, 0));
+  CHECK(gate.active());
+  CHECK(!gate.ShouldRestoreOnActivate(WM_SETFOCUS, 0));
+  CHECK(!gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_INACTIVE));
+  CHECK(gate.ShouldRestoreOnActivate(WM_ACTIVATE, WA_CLICKACTIVE));
+  CHECK(!gate.ShouldRestoreOnActivate(WM_SIZE, 0));
 }
 
 void TestTortoiseProc() {
@@ -402,6 +422,7 @@ void RunLiveTest(const std::string& url) {
 
 int main(int argc, char** argv) {
   TestNavigationFocusGate();
+  TestActivationFocusGate();
   TestTortoiseProc();
   TestUrlUtils();
   TestPropfindParser();

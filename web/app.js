@@ -103,6 +103,7 @@
     splitRatio: 0.5,
     modal: null,
     focusedBeforeModal: null,
+    lastFocusTarget: null,
     tortoiseAvailable: false,
     reconnectTimer: null,
     previewReloadTimer: null,
@@ -1746,6 +1747,38 @@
     el.treeViewport.focus({ preventScroll: true });
   }
 
+  // ツリー／プレビュー系の要素のうち、フォーカスを復元できる要素かを判定する
+  function isRestorableFocusTarget(target) {
+    if (!target || typeof target.focus !== 'function') {
+      return false;
+    }
+    if (target === el.treeViewport) {
+      return true;
+    }
+    if (target === el.treeSearchInput || target === el.treeSearchResults || target === el.treeSearchAll) {
+      return state.treeSearch.open;
+    }
+    if (target === el.previewViewport || target === el.previewFilter) {
+      return state.preview.open;
+    }
+    return false;
+  }
+
+  // ウィンドウが非アクティブになった際に外れたフォーカスを、復帰時に元の要素へ戻す
+  function restoreFocusOnWindowFocus() {
+    if (state.modal !== null) {
+      return;
+    }
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      return;
+    }
+    const target = isRestorableFocusTarget(state.lastFocusTarget) ? state.lastFocusTarget : el.treeViewport;
+    target.focus({ preventScroll: true });
+    updateFocusedPane(document.activeElement);
+    requestImeOff();
+  }
+
   function focusTreeIfUnfocused() {
     if (state.modal === null && (document.activeElement === document.body || document.activeElement === el.treeViewport)) {
       focusTree();
@@ -2313,12 +2346,16 @@
       }
     }, true);
     window.addEventListener('blur', hideContextMenu);
+    window.addEventListener('focus', restoreFocusOnWindowFocus);
     window.addEventListener('resize', hideContextMenu);
     window.addEventListener('resize', scheduleRenderTreeWindow);
 
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', (event) => {
       const target = event.target;
+      if (paneOfElement(target) !== null) {
+        state.lastFocusTarget = target;
+      }
       updateFocusedPane(target);
       if (
         isTreeSearchFocusTarget(target) ||

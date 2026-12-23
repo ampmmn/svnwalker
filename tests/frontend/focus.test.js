@@ -268,3 +268,79 @@ test('フォーカス状態に応じたキャレットのCSS規則がある', ()
   assert.match(STYLES_SOURCE, /body\.focus-tree\s+\.tree-row\.selected/);
   assert.match(STYLES_SOURCE, /body\.focus-preview\s+\.preview-line\.current/);
 });
+
+test('ウィンドウ非アクティブ化でツリーのフォーカスが外れても、復帰時にフォーカスと選択行を維持する', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  const treeViewport = harness.getElement('tree-viewport');
+  const body = harness.document.body;
+  dispatchKey(harness, 'ArrowDown');
+  const selectedBefore = selectedTreeUrl(harness);
+  assert.equal(selectedBefore, ROOT_NODES[1].url);
+  assert.equal(harness.document.activeElement, treeViewport);
+  assert.equal(body.classList.contains('focus-tree'), true);
+
+  treeViewport.blur();
+  harness.dispatchWindowEvent('blur');
+  assert.equal(harness.document.activeElement, body);
+  assert.equal(body.classList.contains('focus-tree'), false);
+
+  harness.dispatchWindowEvent('focus');
+  assert.equal(harness.document.activeElement, treeViewport);
+  assert.equal(body.classList.contains('focus-tree'), true);
+  assert.equal(body.classList.contains('focus-preview'), false);
+  assert.equal(selectedTreeUrl(harness), selectedBefore);
+});
+
+test('プレビュー表示中にウィンドウ非アクティブ化でフォーカスが外れても、復帰時に元の要素へ戻す', async () => {
+  const harness = createAppHarness({ holdMethods: ['listDirectory', 'readFile'] });
+  await harness.start();
+  await openPreviewWithLines(harness);
+
+  const filter = harness.getElement('preview-filter');
+  filter.focus();
+  assert.equal(harness.document.body.classList.contains('focus-preview'), true);
+
+  filter.blur();
+  harness.dispatchWindowEvent('blur');
+  assert.equal(harness.document.activeElement, harness.document.body);
+
+  harness.dispatchWindowEvent('focus');
+  assert.equal(harness.document.activeElement, filter);
+  assert.equal(harness.document.body.classList.contains('focus-preview'), true);
+  assert.equal(harness.document.body.classList.contains('focus-tree'), false);
+});
+
+test('ツリー検索欄のフォーカスもウィンドウ復帰時に復元する', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  dispatchKey(harness, '/');
+  const input = harness.getElement('tree-search-input');
+  assert.equal(harness.document.activeElement, input);
+
+  input.blur();
+  harness.dispatchWindowEvent('blur');
+  harness.dispatchWindowEvent('focus');
+  assert.equal(harness.document.activeElement, input);
+  assert.equal(harness.document.body.classList.contains('focus-tree'), true);
+});
+
+test('モーダル表示中はウィンドウ復帰時にツリーへフォーカスを移さない', async () => {
+  const harness = createAppHarness();
+  await harness.start();
+  await harness.respondTo('listDirectory', { result: ROOT_NODES });
+
+  dispatchElementEvent(harness.getElement('settings-btn'), 'click');
+  const startUrl = harness.getElement('set-start-url');
+  assert.equal(harness.document.activeElement, startUrl);
+
+  startUrl.blur();
+  harness.dispatchWindowEvent('blur');
+  harness.dispatchWindowEvent('focus');
+  assert.equal(harness.document.activeElement, harness.document.body);
+  assert.equal(harness.document.body.classList.contains('focus-tree'), false);
+});

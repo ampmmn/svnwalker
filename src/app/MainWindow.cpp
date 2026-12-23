@@ -19,6 +19,7 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 constexpr UINT kMessageWebPost = WM_APP + 1;
+constexpr UINT kMessageRestoreWebViewFocus = WM_APP + 2;
 constexpr wchar_t kVirtualHost[] = L"https://svnwalker.invalid";
 
 std::wstring GetUserDataFolder() {
@@ -151,6 +152,17 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case kMessageWebPost:
       DrainWebQueue();
       return 0;
+    case kMessageRestoreWebViewFocus:
+      if (controller_) {
+        controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+      }
+      return 0;
+    case WM_ACTIVATE:
+    case WM_SETFOCUS:
+      if (activationFocusGate_.ShouldRestoreOnActivate(message, wparam) && controller_ && hwnd_ != nullptr) {
+        PostMessageW(hwnd_, kMessageRestoreWebViewFocus, 0, 0);
+      }
+      return DefWindowProcW(hwnd_, message, wparam, lparam);
     case WM_CLOSE:
       if (hwnd_ != nullptr) {
         DestroyWindow(hwnd_);

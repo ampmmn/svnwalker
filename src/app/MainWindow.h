@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 
+#include "app/ActivationFocusGate.h"
 #include "app/IpcBridge.h"
 #include "app/NavigationFocusGate.h"
 #include "config/SettingsStore.h"
@@ -57,6 +58,7 @@ class MainWindow {
   EventRegistrationToken navigationCompletedToken_{};
   bool navigationCompletedRegistered_ = false;
   NavigationFocusGate navigationFocusGate_;
+  ActivationFocusGate activationFocusGate_;
 
   std::unique_ptr<config::SettingsStore> settings_;
   std::unique_ptr<IpcBridge> ipc_;
