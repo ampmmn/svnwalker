@@ -113,7 +113,7 @@ test('「/」と Ctrl-F でツリー検索欄を開き、入力欄へフォー�
   assert.equal(harness.document.activeElement, input);
 });
 
-test('キーワード入力で現在の階層をインクリメンタルに絞り込み、「..」は先頭に残る', async () => {
+test('キーワード入力で現在の階層をインクリメンタルに絞り込み、一致しない「..」は表示しない', async () => {
   const harness = createAppHarness();
   await harness.start();
   await harness.respondTo('listDirectory', {
@@ -125,13 +125,13 @@ test('キーワード入力で現在の階層をインクリメンタルに絞�
 
   dispatchKey(harness, '/');
   typeQuery(harness, 'AL');
-  assert.deepEqual(resultUrls(harness), ['..', `${START_URL}alpha.txt`]);
-  const marks = resultRows(harness)[1].children[1].children.filter((node) => node.tagName === 'MARK');
+  assert.deepEqual(resultUrls(harness), [`${START_URL}alpha.txt`]);
+  const marks = resultRows(harness)[0].children[1].children.filter((node) => node.tagName === 'MARK');
   assert.equal(marks.length, 1);
   assert.equal(marks[0].textContent.toLowerCase(), 'al');
 
   typeQuery(harness, 'zzz');
-  assert.deepEqual(resultUrls(harness), ['..']);
+  assert.deepEqual(resultUrls(harness), []);
   assert.ok(
     harness
       .getElement('tree-search-results')
@@ -140,6 +140,38 @@ test('キーワード入力で現在の階層をインクリメンタルに絞�
 
   // ツリー表示自体はフィルターされない
   assert.equal(harness.getElement('tree-content').children.length, 2);
+});
+
+test('キーワードが「..」に一致する場合は「..」を表示してハイライトする', async () => {
+  const harness = await loadTree();
+  dispatchKey(harness, '/');
+
+  typeQuery(harness, '.');
+  assert.deepEqual(resultUrls(harness), ['..', `${START_URL}root.txt`]);
+  const dotMarks = resultRows(harness)[0].children[0].children.filter((node) => node.tagName === 'MARK');
+  assert.equal(dotMarks.length, 2);
+  assert.equal(dotMarks[0].textContent, '.');
+
+  typeQuery(harness, '..');
+  assert.deepEqual(resultUrls(harness), ['..']);
+  const dotDotMarks = resultRows(harness)[0].children[0].children.filter((node) => node.tagName === 'MARK');
+  assert.equal(dotDotMarks.length, 1);
+  assert.equal(dotDotMarks[0].textContent, '..');
+  assert.equal(
+    harness
+      .getElement('tree-search-results')
+      .children.some((node) => node.classList && node.classList.contains('tree-search-empty')),
+    false
+  );
+
+  typeQuery(harness, '...');
+  assert.deepEqual(resultUrls(harness), []);
+  assert.equal(
+    harness
+      .getElement('tree-search-results')
+      .children.some((node) => node.classList && node.classList.contains('tree-search-empty')),
+    true
+  );
 });
 
 test('上下キーで結果欄にフォーカスが移り選択項目が移動し、結果欄の文字入力で入力欄へ戻る', async () => {
@@ -165,7 +197,7 @@ test('上下キーで結果欄にフォーカスが移り選択項目が移動�
   assert.equal(typedEvent.defaultPrevented, true);
   assert.equal(harness.document.activeElement, input);
   assert.equal(input.value, 'f');
-  assert.deepEqual(resultUrls(harness), ['..', FOLDER_URL]);
+  assert.deepEqual(resultUrls(harness), [FOLDER_URL]);
 });
 
 test('Ctrl-A で全階層表示を切り替え、取得済みの折りたたまれた項目も検索・選択できる', async () => {
@@ -189,7 +221,7 @@ test('Ctrl-A で全階層表示を切り替え、取得済みの折りたたま�
 
   dispatchKey(harness, '/');
   typeQuery(harness, 'deep');
-  assert.deepEqual(resultUrls(harness), ['..']);
+  assert.deepEqual(resultUrls(harness), []);
 
   const ctrlA = dispatchKey(harness, 'a', { ctrlKey: true });
   assert.equal(ctrlA.defaultPrevented, true);
@@ -259,11 +291,62 @@ test('フォルダでEnterを押すとそのフォルダに入って一覧を再
   assert.equal(selectedTreeUrl(harness), `${START_URL}root.txt`);
 });
 
+test('Alt-A で全階層表示を切り替え、フォーカスを維持する', async () => {
+  const harness = await loadTree();
+  dispatchKey(harness, '/');
+
+  const input = harness.getElement('tree-search-input');
+  assert.equal(harness.getElement('tree-search-all').checked, false);
+
+  const altA = dispatchKey(harness, 'a', { altKey: true });
+  assert.equal(altA.defaultPrevented, true);
+  assert.equal(harness.document.activeElement, input);
+  assert.equal(harness.getElement('tree-search-all').checked, true);
+  assert.deepEqual(resultUrls(harness), [FOLDER_URL, `${START_URL}root.txt`]);
+
+  dispatchKey(harness, 'A', { altKey: true });
+  assert.equal(harness.getElement('tree-search-all').checked, false);
+  assert.equal(harness.document.activeElement, input);
+  assert.deepEqual(resultUrls(harness), ['..', FOLDER_URL, `${START_URL}root.txt`]);
+
+  dispatchKey(harness, 'ArrowDown');
+  const results = harness.getElement('tree-search-results');
+  assert.equal(harness.document.activeElement, results);
+  dispatchKey(harness, 'a', { altKey: true });
+  assert.equal(harness.document.activeElement, results);
+  assert.equal(harness.getElement('tree-search-all').checked, true);
+  assert.deepEqual(resultUrls(harness), [FOLDER_URL, `${START_URL}root.txt`]);
+});
+
+test('検索欄を閉じて再度開いても全階層表示の状態を保持する', async () => {
+  const harness = await loadTree();
+  dispatchKey(harness, '/');
+  dispatchKey(harness, 'a', { altKey: true });
+  assert.equal(harness.getElement('tree-search-all').checked, true);
+
+  dispatchKey(harness, 'Escape');
+  assert.equal(harness.getElement('tree-search-pane').classList.contains('hidden'), true);
+
+  dispatchKey(harness, '/');
+  assert.equal(harness.getElement('tree-search-all').checked, true);
+  assert.deepEqual(resultUrls(harness), [FOLDER_URL, `${START_URL}root.txt`]);
+
+  // ファイル選択の Enter で閉じた場合も状態を保持する
+  dispatchKey(harness, 'ArrowDown');
+  assert.equal(selectedResultIndex(harness), 1);
+  dispatchKey(harness, 'Enter');
+  assert.equal(harness.getElement('tree-search-pane').classList.contains('hidden'), true);
+
+  dispatchKey(harness, '/');
+  assert.equal(harness.getElement('tree-search-all').checked, true);
+  assert.deepEqual(resultUrls(harness), [FOLDER_URL, `${START_URL}root.txt`]);
+});
+
 test('Escでキーワードをクリアし、キーワードが空のときは検索欄を閉じてツリーへフォーカスする', async () => {
   const harness = await loadTree();
   dispatchKey(harness, '/');
   typeQuery(harness, 'root');
-  assert.deepEqual(resultUrls(harness), ['..', `${START_URL}root.txt`]);
+  assert.deepEqual(resultUrls(harness), [`${START_URL}root.txt`]);
 
   dispatchKey(harness, 'Escape');
   assert.equal(harness.getElement('tree-search-pane').classList.contains('hidden'), false);

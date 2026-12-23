@@ -916,7 +916,9 @@
     const keyword = ts.query.trim().toLowerCase();
     const results = [];
     if (!ts.allLevels) {
-      results.push({ type: 'parent' });
+      if (!keyword || '..'.includes(keyword)) {
+        results.push({ type: 'parent' });
+      }
       const info = treeSearchDirInfo(ts.currentDirUrl);
       for (const childUrl of info.children) {
         const node = state.nodes.get(childUrl);
@@ -980,7 +982,7 @@
         row.dataset.action = 'parent';
         const parentName = document.createElement('span');
         parentName.className = 'tree-search-name';
-        parentName.textContent = '..';
+        appendHighlighted(parentName, '..', keyword);
         row.appendChild(parentName);
       } else {
         row.dataset.url = item.node.url;
@@ -1009,8 +1011,7 @@
         fragment.appendChild(status);
       }
     }
-    const hasNodeItem = ts.results.some((item) => item.type === 'node');
-    if (!hasNodeItem && (keyword.length > 0 || ts.allLevels)) {
+    if (ts.results.length === 0 && (keyword.length > 0 || ts.allLevels)) {
       const empty = document.createElement('div');
       empty.className = 'tree-search-empty';
       empty.textContent = '一致する項目がありません';
@@ -1044,11 +1045,10 @@
     const selectedNode = state.selectedUrl ? state.nodes.get(state.selectedUrl) : null;
     ts.open = true;
     ts.query = '';
-    ts.allLevels = false;
     ts.currentDirUrl = selectedNode && selectedNode.parentUrl ? selectedNode.parentUrl : state.rootUrl;
     ts.selectedIndex = 0;
     el.treeSearchInput.value = '';
-    el.treeSearchAll.checked = false;
+    el.treeSearchAll.checked = ts.allLevels;
     el.treeSearchPane.classList.remove('hidden');
     rebuildTreeSearchResults(true);
     el.treeSearchInput.focus();
@@ -1062,12 +1062,10 @@
     }
     ts.open = false;
     ts.query = '';
-    ts.allLevels = false;
     ts.currentDirUrl = '';
     ts.results = [];
     ts.selectedIndex = -1;
     el.treeSearchInput.value = '';
-    el.treeSearchAll.checked = false;
     el.treeSearchResults.replaceChildren();
     el.treeSearchPane.classList.add('hidden');
     if (focusTreeAfter) {
@@ -1814,6 +1812,7 @@
 
     const target = event.target;
     const ctrlGlobal = event.ctrlKey && !event.altKey && !event.metaKey;
+    const altGlobal = event.altKey && !event.ctrlKey && !event.metaKey;
     if (ctrlGlobal && !event.shiftKey && key.toLowerCase() === 'f') {
       event.preventDefault();
       openTreeSearch();
@@ -1821,7 +1820,7 @@
     }
 
     if (isTreeSearchFocusTarget(target)) {
-      if (ctrlGlobal && !event.shiftKey && key.toLowerCase() === 'a') {
+      if ((ctrlGlobal || altGlobal) && !event.shiftKey && key.toLowerCase() === 'a') {
         event.preventDefault();
         setTreeSearchAllLevels(!state.treeSearch.allLevels);
         return;
