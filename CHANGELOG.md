@@ -5,6 +5,7 @@
 ### Added
 
 - #4 TortoiseProc.exe が利用できる場合は Ctrl-L とコンテキストメニューから TortoiseSVN のログを表示する
+- #7 フォルダをマウスでシングルクリックして展開/閉じる操作を行えるようにする
 
 ### Changed
 

@@ -11,3 +11,5 @@
 /tests/obj/
 opencode.json
 *.user
+build.bat
+.opencode

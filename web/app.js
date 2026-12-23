@@ -2107,9 +2107,14 @@
         return;
       }
       const url = row.dataset.url;
-      if (url && state.nodes.has(url)) {
+      const node = url ? state.nodes.get(url) : null;
+      if (node) {
         focusTree();
-        setSelection(url);
+        setSelection(node.url);
+        // ダブルクリックの2回目クリックでは開閉を二重に切り替えない
+        if (node.isDir && !(event.detail >= 2)) {
+          toggleFolder(node.url);
+        }
       }
     });
     el.treeViewport.addEventListener('dblclick', (event) => {
@@ -2118,15 +2123,11 @@
         return;
       }
       const node = state.nodes.get(row.dataset.url);
-      if (!node) {
+      if (!node || node.isDir) {
         return;
       }
       event.preventDefault();
-      if (node.isDir) {
-        toggleFolder(node.url);
-      } else {
-        openInBrowser(node.url);
-      }
+      openInBrowser(node.url);
     });
     el.treeViewport.addEventListener('contextmenu', (event) => {
       event.preventDefault();
